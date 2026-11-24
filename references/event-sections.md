@@ -10,6 +10,9 @@ Palestrantes (dados verificados); patrocinadores (autorizados); mapa/localizaç�
 Um CTA primário por etapa; feedback após envio; estados de carregamento/erro/sucesso; confirmação de inscrição quando integrada; analytics apenas com configuração e consentimento aplicáveis.
 
 ## Modelo de conteúdo
+
+No Starter v1.0.0 use o contrato `EventConfig` e os módulos de `src/content/`. Os campos abaixo representam um modelo conceitual para planejar o conteúdo.
+
 `event`: slug, title, subtitle, startsAt, endsAt, timezone, venue, city, onlineUrl, registrationUrl, status.
 `theme`: colors, fonts, layoutVariant, motionLevel.
 `sections`: enabled, order, content.

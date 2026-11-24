@@ -5,7 +5,7 @@ Marcar cada item PASSOU / FALHOU / NÃO TESTADO e anexar evidência.
 ## Funcional
 - CTA aponta ao destino correto; formulário e mensagens de erro/sucesso testados.
 - Data e fuso horário corretos; links, menus e programação coerentes.
-- Estados pré/durante/pós-evento definidos.
+- Estados pré/durante/pós-evento definidos e disponibilidade alinhada ao plano de manutenção, arquivo ou desativação.
 
 ## Responsividade e acessibilidade
 - Verificar 320, 375, 768, 1024 e 1440 px, sem overflow horizontal indevido.
@@ -23,5 +23,6 @@ Marcar cada item PASSOU / FALHOU / NÃO TESTADO e anexar evidência.
 - Não inserir scripts de rastreamento sem base legal/configuração apropriada.
 
 ## Engenharia
-- Executar lint, typecheck, build e testes existentes.
-- Documentar configuração, deploy, rollback e plano de desativação.
+- Executar lint, typecheck, build e testes existentes. No Starter, gerar e conferir a prévia de `out/` com `NEXT_STATIC_EXPORT=1 npm run build`.
+- Ao alterar tokens ou componentes compartilhados entre modalidades, verificar o perfil ativo nos modos Express e Premium.
+- Documentar configuração, deploy, rollback e plano de manutenção, arquivo ou desativação conforme o projeto.
