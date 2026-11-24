@@ -1,0 +1,12 @@
+{
+  "slug": "evento-exemplo",
+  "title": "[Nome do evento]",
+  "subtitle": "[Proposta de valor]",
+  "startsAt": "2027-01-01T09:00:00-03:00",
+  "timezone": "America/Sao_Paulo",
+  "venue": "[Local ou online]",
+  "registrationUrl": "[URL de inscrição]",
+  "status": "pre-event",
+  "mode": "express",
+  "theme": {"primary": "#6D28D9", "background": "#09090B", "foreground": "#FAFAFA"}
+}
