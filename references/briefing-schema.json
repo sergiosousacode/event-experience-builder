@@ -1,0 +1,1113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Event Experience Builder — Briefing comercial v1",
+  "description": "Contrato interno. A publicação requer uma projeção explícita para o EventConfig do Starter.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {"type": "integer", "const": 1},
+    "private": {"$ref": "#/$defs/private"},
+    "technical": {"$ref": "#/$defs/technical"},
+    "content": {"$ref": "#/$defs/content"},
+    "extraResources": {"type": "array", "items": {"$ref": "#/$defs/extra"}, "minItems": 1, "maxItems": 100}
+  },
+  "required": ["schemaVersion", "private", "technical", "content"],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "private": {
+            "properties": {"commercial": {"properties": {"mode": {"const": "express"}}, "required": ["mode"]}},
+            "required": ["commercial"]
+          }
+        },
+        "required": ["private"]
+      },
+      "then": {
+        "properties": {"technical": {"required": ["heroVariant", "sections"]}}
+      },
+      "else": {
+        "properties": {
+          "technical": {"not": {"anyOf": [{"required": ["heroVariant"]}, {"required": ["sections"]}, {"required": ["theme"]}]}}
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {"technical": {"properties": {"kind": {"const": "demo"}}, "required": ["kind"]}},
+        "required": ["technical"]
+      },
+      "then": {
+        "properties": {
+          "content": {
+            "allOf": [
+              {
+                "properties": {
+                  "seo": {
+                    "allOf": [
+                      {
+                        "properties": {"allowIndexing": {"const": false}},
+                        "required": ["allowIndexing"]
+                      },
+                      {
+                        "not": {
+                          "anyOf": [{"required": ["officialOrigin"]}, {"required": ["socialImageAssetId"]}, {"required": ["confirmedEventDetails"]}]
+                        }
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "properties": {"registration": {"not": {"anyOf": [{"required": ["destination"]}]}}}
+              }
+            ]
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "content": {
+            "allOf": [
+              {
+                "properties": {"event": {"properties": {"timing": {"required": ["window"]}}}}
+              },
+              {
+                "properties": {"schedule": {"properties": {"days": {"items": {"required": ["date"]}}}}}
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "technical": {
+            "properties": {"kind": {"const": "official"}, "status": {"const": "published"}},
+            "required": ["kind", "status"]
+          }
+        },
+        "required": ["technical"]
+      },
+      "then": {
+        "properties": {"private": {"required": ["deploymentOwner"]}}
+      }
+    },
+    {
+      "if": {
+        "properties": {"content": {"required": ["location"]}},
+        "required": ["content"]
+      },
+      "then": {
+        "properties": {
+          "content": {
+            "properties": {"event": {"properties": {"format": {"enum": ["in-person", "hybrid"]}}, "required": ["format"]}}
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "content": {
+            "properties": {"seo": {"properties": {"confirmedEventDetails": {"const": true}}, "required": ["confirmedEventDetails"]}},
+            "required": ["seo"]
+          }
+        },
+        "required": ["content"]
+      },
+      "then": {
+        "properties": {
+          "content": {
+            "allOf": [
+              {"required": ["location"]},
+              {
+                "properties": {"location": {"not": {"anyOf": [{"required": ["demoNotice"]}]}}}
+              },
+              {
+                "properties": {"event": {"required": ["timing"]}}
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "allOf": [
+          {
+            "properties": {
+              "technical": {
+                "properties": {"kind": {"const": "official"}, "status": {"const": "published"}},
+                "required": ["kind", "status"]
+              }
+            },
+            "required": ["technical"]
+          },
+          {
+            "properties": {
+              "content": {
+                "properties": {"registration": {"properties": {"status": {"const": "open"}}, "required": ["status"]}},
+                "required": ["registration"]
+              }
+            },
+            "required": ["content"]
+          },
+          {
+            "anyOf": [
+              {
+                "properties": {
+                  "private": {
+                    "properties": {"commercial": {"properties": {"mode": {"const": "premium"}}, "required": ["mode"]}},
+                    "required": ["commercial"]
+                  }
+                },
+                "required": ["private"]
+              },
+              {
+                "properties": {"technical": {"properties": {"sections": {"contains": {"const": "registration"}}}, "required": ["sections"]}},
+                "required": ["technical"]
+              }
+            ]
+          }
+        ]
+      },
+      "then": {
+        "properties": {"content": {"properties": {"registration": {"required": ["destination"]}}}}
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "private": {
+            "properties": {"sectionActivation": {"properties": {"about": {"const": true}}, "required": ["about"]}},
+            "required": ["sectionActivation"]
+          }
+        },
+        "required": ["private"]
+      },
+      "then": {
+        "properties": {"content": {"required": ["about"]}}
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "private": {
+            "properties": {"sectionActivation": {"properties": {"about": {"const": false}}, "required": ["about"]}},
+            "required": ["sectionActivation"]
+          }
+        },
+        "required": ["private"]
+      },
+      "then": {
+        "properties": {"content": {"not": {"anyOf": [{"required": ["about"]}]}}}
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "private": {
+            "properties": {"sectionActivation": {"properties": {"speakers": {"const": true}}, "required": ["speakers"]}},
+            "required": ["sectionActivation"]
+          }
+        },
+        "required": ["private"]
+      },
+      "then": {
+        "properties": {"content": {"required": ["speakers"]}}
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "private": {
+            "properties": {"sectionActivation": {"properties": {"speakers": {"const": false}}, "required": ["speakers"]}},
+            "required": ["sectionActivation"]
+          }
+        },
+        "required": ["private"]
+      },
+      "then": {
+        "properties": {"content": {"not": {"anyOf": [{"required": ["speakers"]}]}}}
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "private": {
+            "properties": {"sectionActivation": {"properties": {"schedule": {"const": true}}, "required": ["schedule"]}},
+            "required": ["sectionActivation"]
+          }
+        },
+        "required": ["private"]
+      },
+      "then": {
+        "properties": {"content": {"required": ["schedule"]}}
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "private": {
+            "properties": {"sectionActivation": {"properties": {"schedule": {"const": false}}, "required": ["schedule"]}},
+            "required": ["sectionActivation"]
+          }
+        },
+        "required": ["private"]
+      },
+      "then": {
+        "properties": {"content": {"not": {"anyOf": [{"required": ["schedule"]}]}}}
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "private": {
+            "properties": {"sectionActivation": {"properties": {"location": {"const": true}}, "required": ["location"]}},
+            "required": ["sectionActivation"]
+          }
+        },
+        "required": ["private"]
+      },
+      "then": {
+        "properties": {"content": {"required": ["location"]}}
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "private": {
+            "properties": {"sectionActivation": {"properties": {"location": {"const": false}}, "required": ["location"]}},
+            "required": ["sectionActivation"]
+          }
+        },
+        "required": ["private"]
+      },
+      "then": {
+        "properties": {"content": {"not": {"anyOf": [{"required": ["location"]}]}}}
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "private": {
+            "properties": {"sectionActivation": {"properties": {"registration": {"const": true}}, "required": ["registration"]}},
+            "required": ["sectionActivation"]
+          }
+        },
+        "required": ["private"]
+      },
+      "then": {
+        "properties": {"content": {"required": ["registration"]}}
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "private": {
+            "properties": {"sectionActivation": {"properties": {"registration": {"const": false}}, "required": ["registration"]}},
+            "required": ["sectionActivation"]
+          }
+        },
+        "required": ["private"]
+      },
+      "then": {
+        "properties": {"content": {"not": {"anyOf": [{"required": ["registration"]}]}}}
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "private": {
+            "properties": {"sectionActivation": {"properties": {"footer": {"const": true}}, "required": ["footer"]}},
+            "required": ["sectionActivation"]
+          }
+        },
+        "required": ["private"]
+      },
+      "then": {
+        "properties": {"content": {"required": ["footer"]}}
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "private": {
+            "properties": {"sectionActivation": {"properties": {"footer": {"const": false}}, "required": ["footer"]}},
+            "required": ["sectionActivation"]
+          }
+        },
+        "required": ["private"]
+      },
+      "then": {
+        "properties": {"content": {"not": {"anyOf": [{"required": ["footer"]}]}}}
+      }
+    },
+    {
+      "if": {
+        "properties": {"content": {"required": ["footer"]}},
+        "required": ["content"]
+      },
+      "then": {
+        "anyOf": [
+          {
+            "properties": {
+              "private": {
+                "properties": {"sectionActivation": {"properties": {"footer": {"const": true}}, "required": ["footer"]}},
+                "required": ["sectionActivation"]
+              }
+            },
+            "required": ["private"]
+          },
+          {
+            "properties": {
+              "content": {
+                "properties": {
+                  "footer": {
+                    "anyOf": [
+                      {"anyOf": [{"required": ["social"]}, {"required": ["partners"]}, {"required": ["developmentCredit"]}]},
+                      {
+                        "properties": {
+                          "contact": {
+                            "anyOf": [{"required": ["organization"]}, {"required": ["email"]}, {"required": ["phone"]}, {"required": ["note"]}]
+                          }
+                        },
+                        "required": ["contact"]
+                      },
+                      {
+                        "properties": {"navigation": {"minItems": 1}},
+                        "required": ["navigation"]
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "$defs": {
+    "shortText": {"type": "string", "maxLength": 200, "minLength": 1, "pattern": "\\S"},
+    "longText": {"type": "string", "maxLength": 5000, "minLength": 1, "pattern": "\\S"},
+    "identifier": {"type": "string", "maxLength": 64, "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$(?![\\s\\S])"},
+    "localDate": {"type": "string", "maxLength": 10, "format": "date", "pattern": "^\\d{4}-\\d{2}-\\d{2}$(?![\\s\\S])"},
+    "timestamp": {
+      "type": "string",
+      "maxLength": 29,
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,3})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)$(?![\\s\\S])"
+    },
+    "localTime": {"type": "string", "maxLength": 5, "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d$(?![\\s\\S])"},
+    "timeZone": {
+      "type": "string",
+      "maxLength": 100,
+      "pattern": "^(?:UTC|[A-Za-z][A-Za-z0-9_+.-]*(?:/[A-Za-z0-9_+.-]+)+)$(?![\\s\\S])"
+    },
+    "currency": {"type": "string", "maxLength": 3, "pattern": "^[A-Z]{3}$(?![\\s\\S])"},
+    "email": {
+      "type": "string",
+      "maxLength": 254,
+      "minLength": 3,
+      "format": "email",
+      "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$(?![\\s\\S])"
+    },
+    "phone": {"type": "string", "maxLength": 16, "pattern": "^\\+[1-9]\\d{6,14}$(?![\\s\\S])"},
+    "httpsUrl": {
+      "type": "string",
+      "maxLength": 2048,
+      "format": "uri",
+      "pattern": "^https://(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?::[0-9]{1,5})?(?:[/?#][^\\s\\\\]*)?$(?![\\s\\S])"
+    },
+    "httpsOrigin": {
+      "type": "string",
+      "maxLength": 300,
+      "format": "uri",
+      "pattern": "^https://(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?::[0-9]{1,5})?/?$(?![\\s\\S])"
+    },
+    "publicPath": {
+      "type": "string",
+      "maxLength": 512,
+      "pattern": "^/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*$(?![\\s\\S])"
+    },
+    "sourcePath": {
+      "type": "string",
+      "maxLength": 512,
+      "pattern": "^(?:[A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*$(?![\\s\\S])"
+    },
+    "color": {"type": "string", "maxLength": 7, "pattern": "^#[0-9A-Fa-f]{6}$(?![\\s\\S])"},
+    "link": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"label": {"$ref": "#/$defs/shortText"}, "href": {"$ref": "#/$defs/httpsUrl"}},
+      "required": ["label", "href"]
+    },
+    "titledDescription": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"title": {"$ref": "#/$defs/shortText"}, "description": {"$ref": "#/$defs/longText"}},
+      "required": ["title", "description"]
+    },
+    "availability": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "period": {"enum": ["30 dias", "60 dias", "90 dias", "Permanente"]},
+        "startsAt": {"$ref": "#/$defs/timestamp"},
+        "endAction": {"enum": ["desativar", "arquivar", "redirecionar"]},
+        "redirectUrl": {"$ref": "#/$defs/httpsUrl"}
+      },
+      "required": ["period"],
+      "allOf": [
+        {
+          "if": {
+            "properties": {"period": {"const": "Permanente"}},
+            "required": ["period"]
+          },
+          "then": {"not": {"anyOf": [{"required": ["endAction"]}, {"required": ["redirectUrl"]}]}},
+          "else": {"required": ["endAction"]}
+        },
+        {
+          "if": {
+            "properties": {"endAction": {"const": "redirecionar"}},
+            "required": ["endAction"]
+          },
+          "then": {"required": ["redirectUrl"]},
+          "else": {"not": {"anyOf": [{"required": ["redirectUrl"]}]}}
+        }
+      ]
+    },
+    "administrative": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {"$ref": "#/$defs/identifier"},
+        "clientName": {"$ref": "#/$defs/shortText"},
+        "briefingOwner": {"$ref": "#/$defs/shortText"},
+        "briefingEmail": {"$ref": "#/$defs/email"},
+        "publicationApprover": {"$ref": "#/$defs/shortText"},
+        "briefingPhone": {"$ref": "#/$defs/phone"},
+        "updatesOwner": {"$ref": "#/$defs/shortText"},
+        "internalNotes": {"$ref": "#/$defs/longText"}
+      },
+      "required": ["projectId", "clientName", "briefingOwner", "briefingEmail", "publicationApprover"]
+    },
+    "commercial": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {"enum": ["express", "premium"]},
+        "projectType": {
+          "enum": [
+            "Casamento",
+            "Formatura",
+            "Aniversário",
+            "Festival",
+            "Congresso",
+            "Conferência tecnológica",
+            "Lançamento de produto",
+            "Site institucional",
+            "Outros"
+          ]
+        },
+        "audience": {"$ref": "#/$defs/longText"},
+        "goal": {"$ref": "#/$defs/longText"},
+        "primaryAction": {"enum": ["inscrever", "consultar_programacao", "conhecer_evento", "outra"]},
+        "scope": {"$ref": "#/$defs/longText"},
+        "deliveryDate": {"$ref": "#/$defs/localDate"},
+        "availability": {"$ref": "#/$defs/availability"},
+        "otherProjectTypeDescription": {"$ref": "#/$defs/shortText"},
+        "alternativeActionDescription": {"$ref": "#/$defs/shortText"},
+        "outOfScope": {"$ref": "#/$defs/longText"},
+        "budgetInCents": {"type": "integer", "minimum": 0, "maximum": 99999999999},
+        "budgetCurrency": {"$ref": "#/$defs/currency"},
+        "postEventPlan": {"$ref": "#/$defs/longText"}
+      },
+      "required": ["mode", "projectType", "audience", "goal", "primaryAction", "scope", "deliveryDate", "availability"],
+      "dependentRequired": {"budgetInCents": ["budgetCurrency"], "budgetCurrency": ["budgetInCents"]},
+      "allOf": [
+        {
+          "if": {
+            "properties": {"primaryAction": {"const": "outra"}},
+            "required": ["primaryAction"]
+          },
+          "then": {"required": ["alternativeActionDescription"]},
+          "else": {"not": {"anyOf": [{"required": ["alternativeActionDescription"]}]}}
+        },
+        {
+          "if": {"required": ["otherProjectTypeDescription"]},
+          "then": {
+            "properties": {"projectType": {"const": "Outros"}},
+            "required": ["projectType"]
+          }
+        }
+      ]
+    },
+    "private": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "administrative": {"$ref": "#/$defs/administrative"},
+        "commercial": {"$ref": "#/$defs/commercial"},
+        "brandRestrictions": {"$ref": "#/$defs/longText"},
+        "deploymentEnvironment": {"$ref": "#/$defs/shortText"},
+        "deploymentOwner": {"$ref": "#/$defs/shortText"},
+        "sectionActivation": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "about": {"type": "boolean"},
+            "speakers": {"type": "boolean"},
+            "schedule": {"type": "boolean"},
+            "location": {"type": "boolean"},
+            "registration": {"type": "boolean"},
+            "footer": {"type": "boolean"}
+          },
+          "minProperties": 1
+        },
+        "assets": {"type": "array", "items": {"$ref": "#/$defs/asset"}, "minItems": 1, "maxItems": 100}
+      },
+      "required": ["administrative", "commercial"]
+    },
+    "expressTheme": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "background": {"$ref": "#/$defs/color"},
+        "surface": {"$ref": "#/$defs/color"},
+        "text": {"$ref": "#/$defs/color"},
+        "muted": {"$ref": "#/$defs/color"},
+        "accent": {"$ref": "#/$defs/color"},
+        "onAccent": {"$ref": "#/$defs/color"},
+        "line": {"$ref": "#/$defs/color"},
+        "displayFont": {
+          "type": "string",
+          "maxLength": 200,
+          "pattern": "^[\\wÀ-ÿ ,.'-]+$(?![\\s\\S])",
+          "not": {"pattern": "^\\s+$(?![\\s\\S])"}
+        },
+        "sectionSpace": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^(?:0\\.[0-9]*[1-9][0-9]*|[1-9][0-9]*(?:\\.[0-9]+)?)(?:px|rem|em|vw|vh)$(?![\\s\\S])"
+        }
+      },
+      "minProperties": 1
+    },
+    "technical": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "starterSchemaVersion": {"type": "integer", "const": 1},
+        "kind": {"enum": ["demo", "official"]},
+        "visualDirection": {"enum": ["Youthful", "Classic", "Corporate", "Futuristic"]},
+        "status": {"enum": ["draft", "published", "archived"]},
+        "heroVariant": {"enum": ["centered", "split"]},
+        "sections": {
+          "type": "array",
+          "items": {"enum": ["hero", "about", "speakers", "schedule", "location", "registration", "footer"]},
+          "minItems": 0,
+          "maxItems": 7,
+          "uniqueItems": true
+        },
+        "theme": {"$ref": "#/$defs/expressTheme"},
+        "formatting": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "locale": {"type": "string", "maxLength": 64, "pattern": "^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$(?![\\s\\S])"},
+            "currency": {"$ref": "#/$defs/currency"},
+            "dateStyle": {"enum": ["full", "long", "medium", "short"]},
+            "hourCycle": {"enum": ["h11", "h12", "h23", "h24"]}
+          },
+          "minProperties": 1
+        }
+      },
+      "required": ["starterSchemaVersion", "kind", "visualDirection"],
+      "allOf": [
+        {
+          "if": {
+            "properties": {"kind": {"const": "official"}},
+            "required": ["kind"]
+          },
+          "then": {"required": ["status"]},
+          "else": {"not": {"anyOf": [{"required": ["status"]}]}}
+        }
+      ]
+    },
+    "timing": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "date": {"$ref": "#/$defs/localDate"},
+        "timeZone": {"$ref": "#/$defs/timeZone"},
+        "window": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"startsAt": {"$ref": "#/$defs/timestamp"}, "endsAt": {"$ref": "#/$defs/timestamp"}},
+          "required": ["startsAt", "endsAt"]
+        }
+      },
+      "required": ["date", "timeZone"]
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": {"$ref": "#/$defs/shortText"},
+        "description": {"$ref": "#/$defs/longText"},
+        "edition": {"$ref": "#/$defs/shortText"},
+        "timing": {"$ref": "#/$defs/timing"},
+        "format": {"enum": ["in-person", "hybrid", "online"]},
+        "city": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {"$ref": "#/$defs/shortText"},
+            "region": {"$ref": "#/$defs/shortText"},
+            "country": {"$ref": "#/$defs/shortText"}
+          },
+          "required": ["name", "region", "country"]
+        },
+        "onlineLabel": {"$ref": "#/$defs/shortText"}
+      },
+      "required": ["title", "description"],
+      "allOf": [
+        {"if": {"required": ["timing"]}, "then": {"required": ["format"]}},
+        {
+          "if": {
+            "properties": {"format": {"const": "online"}},
+            "required": ["format"]
+          },
+          "then": {"allOf": [{"required": ["onlineLabel"]}, {"not": {"anyOf": [{"required": ["city"]}]}}]},
+          "else": {"not": {"anyOf": [{"required": ["onlineLabel"]}]}}
+        },
+        {
+          "if": {
+            "properties": {"format": {"enum": ["in-person", "hybrid"]}},
+            "required": ["format"]
+          },
+          "then": {"required": ["city"]}
+        },
+        {
+          "if": {"required": ["city"]},
+          "then": {
+            "properties": {"format": {"enum": ["in-person", "hybrid"]}},
+            "required": ["format"]
+          }
+        }
+      ]
+    },
+    "about": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "label": {"$ref": "#/$defs/longText"},
+        "title": {"$ref": "#/$defs/longText"},
+        "titleAccent": {"$ref": "#/$defs/longText"},
+        "introduction": {"$ref": "#/$defs/longText"},
+        "purpose": {"$ref": "#/$defs/longText"},
+        "demoNotice": {"$ref": "#/$defs/longText"},
+        "pillars": {"type": "array", "items": {"$ref": "#/$defs/titledDescription"}, "minItems": 1, "maxItems": 100}
+      },
+      "required": ["label", "title", "titleAccent", "introduction", "purpose"]
+    },
+    "profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/identifier"},
+        "name": {"$ref": "#/$defs/shortText"},
+        "specialty": {"$ref": "#/$defs/shortText"},
+        "bio": {"$ref": "#/$defs/longText"},
+        "initials": {"type": "string", "maxLength": 12, "minLength": 1, "pattern": "\\S"},
+        "photoAssetId": {"$ref": "#/$defs/identifier"},
+        "links": {"type": "array", "items": {"$ref": "#/$defs/link"}, "minItems": 1, "maxItems": 100}
+      },
+      "required": ["id", "name", "specialty", "bio", "initials"]
+    },
+    "speakers": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": {"$ref": "#/$defs/shortText"},
+        "intro": {"$ref": "#/$defs/longText"},
+        "profiles": {"type": "array", "items": {"$ref": "#/$defs/profile"}, "minItems": 1, "maxItems": 100},
+        "demoNotice": {"$ref": "#/$defs/longText"}
+      },
+      "required": ["title", "intro", "profiles"]
+    },
+    "activity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/identifier"},
+        "time": {"$ref": "#/$defs/localTime"},
+        "kind": {"enum": ["talk", "workshop", "break"]},
+        "title": {"$ref": "#/$defs/shortText"},
+        "description": {"$ref": "#/$defs/longText"},
+        "speakerId": {"$ref": "#/$defs/identifier"}
+      },
+      "required": ["id", "time", "kind", "title", "description"],
+      "allOf": [
+        {
+          "if": {
+            "properties": {"kind": {"const": "break"}},
+            "required": ["kind"]
+          },
+          "then": {"not": {"anyOf": [{"required": ["speakerId"]}]}}
+        }
+      ]
+    },
+    "day": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/identifier"},
+        "label": {"$ref": "#/$defs/shortText"},
+        "activities": {"type": "array", "items": {"$ref": "#/$defs/activity"}, "minItems": 0, "maxItems": 100},
+        "date": {"$ref": "#/$defs/localDate"}
+      },
+      "required": ["id", "label", "activities"]
+    },
+    "schedule": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": {"$ref": "#/$defs/shortText"},
+        "dayPickerLabel": {"$ref": "#/$defs/shortText"},
+        "activityLabels": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "talk": {"$ref": "#/$defs/shortText"},
+            "workshop": {"$ref": "#/$defs/shortText"},
+            "break": {"$ref": "#/$defs/shortText"}
+          },
+          "required": ["talk", "workshop", "break"]
+        },
+        "days": {"type": "array", "items": {"$ref": "#/$defs/day"}, "minItems": 1, "maxItems": 100},
+        "demoNotice": {"$ref": "#/$defs/longText"}
+      },
+      "required": ["title", "dayPickerLabel", "activityLabels", "days"]
+    },
+    "location": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": {"$ref": "#/$defs/shortText"},
+        "venue": {"$ref": "#/$defs/shortText"},
+        "address": {"$ref": "#/$defs/shortText"},
+        "access": {"$ref": "#/$defs/longText"},
+        "mapCaption": {"$ref": "#/$defs/shortText"},
+        "directions": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"label": {"$ref": "#/$defs/shortText"}, "note": {"$ref": "#/$defs/longText"}},
+          "required": ["label"]
+        },
+        "demoNotice": {"$ref": "#/$defs/longText"},
+        "details": {"type": "array", "items": {"$ref": "#/$defs/titledDescription"}, "minItems": 1, "maxItems": 100}
+      },
+      "required": ["title", "venue", "address", "access", "mapCaption", "directions"]
+    },
+    "ticket": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/identifier"},
+        "name": {"$ref": "#/$defs/shortText"},
+        "description": {"$ref": "#/$defs/longText"},
+        "price": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {"kind": {"const": "free"}},
+              "required": ["kind"]
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {"kind": {"const": "paid"}, "amountInCents": {"type": "integer", "minimum": 1, "maximum": 99999999999}},
+              "required": ["kind", "amountInCents"]
+            }
+          ]
+        }
+      },
+      "required": ["id", "name", "description", "price"]
+    },
+    "registration": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": {"$ref": "#/$defs/shortText"},
+        "headline": {"$ref": "#/$defs/shortText"},
+        "ticketHeading": {"$ref": "#/$defs/shortText"},
+        "freeLabel": {"$ref": "#/$defs/shortText"},
+        "ctaLabel": {"$ref": "#/$defs/shortText"},
+        "description": {"$ref": "#/$defs/longText"},
+        "tickets": {"type": "array", "items": {"$ref": "#/$defs/ticket"}, "minItems": 1, "maxItems": 100},
+        "status": {"enum": ["open", "soon", "closed", "sold-out"]},
+        "statusLabels": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "open": {"$ref": "#/$defs/shortText"},
+            "soon": {"$ref": "#/$defs/shortText"},
+            "closed": {"$ref": "#/$defs/shortText"},
+            "sold-out": {"$ref": "#/$defs/shortText"}
+          },
+          "required": ["open", "soon", "closed", "sold-out"]
+        },
+        "demoNotice": {"$ref": "#/$defs/longText"},
+        "destination": {"$ref": "#/$defs/httpsUrl"}
+      },
+      "required": ["title", "headline", "ticketHeading", "freeLabel", "ctaLabel", "description", "tickets", "status", "statusLabels"]
+    },
+    "footer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "contact": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "heading": {"$ref": "#/$defs/shortText"},
+            "organization": {"$ref": "#/$defs/shortText"},
+            "email": {"$ref": "#/$defs/email"},
+            "note": {"$ref": "#/$defs/longText"},
+            "phone": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {"label": {"$ref": "#/$defs/shortText"}, "number": {"$ref": "#/$defs/phone"}},
+              "required": ["label", "number"]
+            }
+          },
+          "required": ["heading"]
+        },
+        "backToTopLabel": {"$ref": "#/$defs/shortText"},
+        "copyrightYear": {"type": "integer", "minimum": 1000, "maximum": 9999},
+        "navigation": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "section": {"enum": ["about", "speakers", "schedule", "location", "registration"]},
+              "label": {"$ref": "#/$defs/shortText"}
+            },
+            "required": ["section", "label"]
+          },
+          "minItems": 0,
+          "maxItems": 5,
+          "uniqueItems": true
+        },
+        "social": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "heading": {"$ref": "#/$defs/shortText"},
+            "links": {"type": "array", "items": {"$ref": "#/$defs/link"}, "minItems": 1, "maxItems": 100}
+          },
+          "required": ["heading", "links"]
+        },
+        "partners": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "heading": {"$ref": "#/$defs/shortText"},
+            "entries": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "name": {"$ref": "#/$defs/shortText"},
+                  "category": {"enum": ["patrocinador", "apoiador", "parceiro"]},
+                  "site": {"$ref": "#/$defs/httpsUrl"},
+                  "logoAssetId": {"$ref": "#/$defs/identifier"}
+                },
+                "required": ["name"]
+              },
+              "minItems": 1,
+              "maxItems": 100
+            }
+          },
+          "required": ["heading", "entries"]
+        },
+        "developmentCredit": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"enabled": {"type": "boolean"}, "prefix": {"$ref": "#/$defs/shortText"}, "link": {"$ref": "#/$defs/link"}},
+          "required": ["enabled", "prefix", "link"]
+        }
+      },
+      "required": ["contact", "backToTopLabel", "copyrightYear"]
+    },
+    "seo": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "allowIndexing": {"type": "boolean"},
+        "officialOrigin": {"$ref": "#/$defs/httpsOrigin"},
+        "socialImageAssetId": {"$ref": "#/$defs/identifier"},
+        "confirmedEventDetails": {"type": "boolean"}
+      },
+      "required": ["allowIndexing"],
+      "allOf": [
+        {
+          "if": {
+            "anyOf": [
+              {
+                "properties": {"allowIndexing": {"const": true}},
+                "required": ["allowIndexing"]
+              },
+              {"required": ["socialImageAssetId"]},
+              {
+                "properties": {"confirmedEventDetails": {"const": true}},
+                "required": ["confirmedEventDetails"]
+              }
+            ]
+          },
+          "then": {"required": ["officialOrigin"]}
+        }
+      ]
+    },
+    "asset": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "#/$defs/identifier"},
+        "use": {
+          "enum": ["logo_evento", "logo_parceiro", "retrato", "imagem_social", "hero", "galeria", "guia_marca", "documento", "outro"]
+        },
+        "source": {"anyOf": [{"$ref": "#/$defs/sourcePath"}, {"$ref": "#/$defs/httpsUrl"}]},
+        "authorization": {"enum": ["pendente", "autorizado", "restrito"]},
+        "authorizationEvidence": {"$ref": "#/$defs/longText"},
+        "publication": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "path": {"$ref": "#/$defs/publicPath"},
+            "credit": {"$ref": "#/$defs/shortText"},
+            "alt": {"type": "string", "maxLength": 200},
+            "width": {"type": "integer", "minimum": 1, "maximum": 20000},
+            "height": {"type": "integer", "minimum": 1, "maximum": 20000},
+            "variants": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {"path": {"$ref": "#/$defs/publicPath"}, "width": {"type": "integer", "minimum": 1, "maximum": 20000}},
+                "required": ["path", "width"]
+              },
+              "minItems": 1,
+              "maxItems": 100
+            }
+          },
+          "required": ["path"],
+          "dependentRequired": {"width": ["height"], "height": ["width"]}
+        }
+      },
+      "required": ["id", "use", "source", "authorization"],
+      "allOf": [
+        {
+          "if": {
+            "properties": {"authorization": {"const": "pendente"}},
+            "required": ["authorization"]
+          },
+          "then": {"not": {"anyOf": [{"required": ["publication"]}]}}
+        },
+        {
+          "if": {
+            "properties": {"authorization": {"const": "restrito"}},
+            "required": ["authorization"]
+          },
+          "then": {"required": ["authorizationEvidence"]}
+        },
+        {
+          "if": {
+            "properties": {"use": {"const": "retrato"}},
+            "required": ["use"]
+          },
+          "then": {
+            "properties": {"publication": {"required": ["alt", "width", "height"]}}
+          },
+          "else": {
+            "properties": {"publication": {"not": {"anyOf": [{"required": ["variants"]}]}}}
+          }
+        },
+        {
+          "if": {
+            "properties": {"use": {"const": "imagem_social"}},
+            "required": ["use"]
+          },
+          "then": {
+            "properties": {"publication": {"properties": {"alt": {"$ref": "#/$defs/shortText"}}, "required": ["alt"]}}
+          }
+        }
+      ]
+    },
+    "extra": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "resource": {
+          "enum": [
+            "faq",
+            "transmissao",
+            "galeria",
+            "contagem_regressiva",
+            "depoimento",
+            "hospedagem_visitantes",
+            "pagamento",
+            "formulario",
+            "painel",
+            "analytics",
+            "politica",
+            "materiais_pos_evento",
+            "outro"
+          ]
+        },
+        "publicContent": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "title": {"$ref": "#/$defs/shortText"},
+            "text": {"$ref": "#/$defs/longText"},
+            "url": {"$ref": "#/$defs/httpsUrl"},
+            "assetId": {"$ref": "#/$defs/identifier"}
+          },
+          "minProperties": 1
+        },
+        "internalRequirement": {"$ref": "#/$defs/longText"}
+      },
+      "required": ["resource"]
+    },
+    "content": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "event": {"$ref": "#/$defs/event"},
+        "hero": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"exploreLabel": {"$ref": "#/$defs/shortText"}, "scheduleLabel": {"$ref": "#/$defs/shortText"}},
+          "required": ["exploreLabel", "scheduleLabel"]
+        },
+        "seo": {"$ref": "#/$defs/seo"},
+        "about": {"$ref": "#/$defs/about"},
+        "speakers": {"$ref": "#/$defs/speakers"},
+        "schedule": {"$ref": "#/$defs/schedule"},
+        "location": {"$ref": "#/$defs/location"},
+        "registration": {"$ref": "#/$defs/registration"},
+        "footer": {"$ref": "#/$defs/footer"}
+      },
+      "required": ["event", "hero", "seo"]
+    }
+  }
+}

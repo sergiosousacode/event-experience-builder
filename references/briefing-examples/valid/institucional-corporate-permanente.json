@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "private": {
+    "administrative": {
+      "projectId": "institucional-exemplo",
+      "clientName": "Organização Fictícia",
+      "briefingOwner": "Equipe de Exemplo",
+      "briefingEmail": "briefing@example.com",
+      "publicationApprover": "Coordenação de Exemplo"
+    },
+    "commercial": {
+      "mode": "premium",
+      "projectType": "Site institucional",
+      "audience": "Público do cenário fictício",
+      "goal": "Apresentar as informações principais do projeto",
+      "primaryAction": "outra",
+      "scope": "Site institucional com serviços, portfólio e contato.",
+      "deliveryDate": "2027-05-15",
+      "availability": {
+        "period": "Permanente"
+      },
+      "alternativeActionDescription": "Solicitar proposta"
+    }
+  },
+  "technical": {
+    "starterSchemaVersion": 1,
+    "kind": "official",
+    "status": "draft",
+    "visualDirection": "Corporate"
+  },
+  "content": {
+    "event": {
+      "title": "Estúdio Horizonte Imaginário",
+      "description": "Projeto fictício para validar o contrato do briefing."
+    },
+    "hero": {
+      "exploreLabel": "Saiba mais",
+      "scheduleLabel": "Ver programação"
+    },
+    "seo": {
+      "allowIndexing": false
+    },
+    "footer": {
+      "contact": {
+        "heading": "Contato",
+        "email": "contato@example.com"
+      },
+      "backToTopLabel": "Voltar ao topo",
+      "copyrightYear": 2027
+    }
+  },
+  "extraResources": [
+    {
+      "resource": "outro",
+      "internalRequirement": "Página sem evento datado. Adaptar o modelo para remover fase e janela de evento e definir SEO institucional."
+    },
+    {
+      "resource": "outro",
+      "internalRequirement": "Implementar rotas de serviços e portfólio, com navegação própria e CMS para atualização."
+    },
+    {
+      "resource": "formulario",
+      "publicContent": {
+        "title": "Solicitar proposta"
+      },
+      "internalRequirement": "Usar serviço de formulário e definir tratamento dos dados fora da exportação estática."
+    }
+  ]
+}

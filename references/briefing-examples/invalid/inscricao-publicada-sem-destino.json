@@ -1,0 +1,217 @@
+{
+  "schemaVersion": 1,
+  "private": {
+    "administrative": {
+      "projectId": "congresso-exemplo",
+      "clientName": "Organização Fictícia",
+      "briefingOwner": "Equipe de Exemplo",
+      "briefingEmail": "briefing@example.com",
+      "publicationApprover": "Coordenação de Exemplo"
+    },
+    "commercial": {
+      "mode": "express",
+      "projectType": "Congresso",
+      "audience": "Pesquisadores de mobilidade costeira",
+      "goal": "Apresentar as informações principais do projeto",
+      "primaryAction": "inscrever",
+      "scope": "Planejamento e publicação do site",
+      "deliveryDate": "2027-05-15",
+      "availability": {
+        "period": "60 dias",
+        "startsAt": "2027-05-20T10:00:00-03:00",
+        "endAction": "arquivar"
+      },
+      "budgetInCents": 450000,
+      "budgetCurrency": "BRL"
+    },
+    "deploymentOwner": "Operações de Exemplo",
+    "sectionActivation": {
+      "speakers": true,
+      "schedule": true,
+      "registration": true
+    },
+    "assets": [
+      {
+        "id": "retrato-exemplo",
+        "use": "retrato",
+        "source": "entrega/retrato-original.jpg",
+        "authorization": "autorizado",
+        "authorizationEvidence": "Registro fictício para teste.",
+        "publication": {
+          "path": "/speakers/retrato.webp",
+          "alt": "Retrato da palestrante fictícia",
+          "width": 960,
+          "height": 1200,
+          "variants": [
+            {
+              "path": "/speakers/retrato-480.webp",
+              "width": 480
+            }
+          ]
+        }
+      },
+      {
+        "id": "social-exemplo",
+        "use": "imagem_social",
+        "source": "entrega/social.webp",
+        "authorization": "autorizado",
+        "publication": {
+          "path": "/media/social.webp",
+          "alt": "Marca do congresso fictício"
+        }
+      }
+    ]
+  },
+  "technical": {
+    "starterSchemaVersion": 1,
+    "kind": "official",
+    "status": "published",
+    "visualDirection": "Corporate",
+    "heroVariant": "split",
+    "sections": [
+      "hero",
+      "speakers",
+      "schedule",
+      "location",
+      "registration"
+    ],
+    "theme": {
+      "background": "#F5F8FC",
+      "accent": "#1749A3",
+      "sectionSpace": "4rem"
+    },
+    "formatting": {
+      "locale": "pt-BR",
+      "currency": "BRL",
+      "dateStyle": "medium",
+      "hourCycle": "h23"
+    }
+  },
+  "content": {
+    "event": {
+      "title": "Congresso Costa Imaginária",
+      "description": "Projeto fictício para validar o contrato do briefing.",
+      "format": "hybrid",
+      "city": {
+        "name": "Cidade de Exemplo",
+        "region": "CE",
+        "country": "BR"
+      },
+      "timing": {
+        "date": "2027-06-12",
+        "timeZone": "America/Fortaleza",
+        "window": {
+          "startsAt": "2027-06-12T09:00:00-03:00",
+          "endsAt": "2027-06-12T18:00:00-03:00"
+        }
+      }
+    },
+    "hero": {
+      "exploreLabel": "Saiba mais",
+      "scheduleLabel": "Ver programação"
+    },
+    "seo": {
+      "allowIndexing": true,
+      "officialOrigin": "https://congresso.example.com",
+      "socialImageAssetId": "social-exemplo",
+      "confirmedEventDetails": true
+    },
+    "speakers": {
+      "title": "Palestrantes",
+      "intro": "Pesquisa e prática de mobilidade.",
+      "profiles": [
+        {
+          "id": "lia-exemplo",
+          "name": "Lia de Exemplo",
+          "specialty": "Mobilidade",
+          "bio": "Perfil fictício.",
+          "initials": "LE",
+          "photoAssetId": "retrato-exemplo",
+          "links": [
+            {
+              "label": "Perfil profissional",
+              "href": "https://example.com/perfil"
+            }
+          ]
+        }
+      ]
+    },
+    "schedule": {
+      "title": "Programação",
+      "dayPickerLabel": "Dias da programação",
+      "activityLabels": {
+        "talk": "Palestra",
+        "workshop": "Oficina",
+        "break": "Intervalo"
+      },
+      "days": [
+        {
+          "id": "dia-1",
+          "label": "Dia 1",
+          "date": "2027-06-12",
+          "activities": [
+            {
+              "id": "abertura",
+              "time": "09:00",
+              "kind": "talk",
+              "title": "Abertura",
+              "description": "Apresentação da agenda.",
+              "speakerId": "lia-exemplo"
+            },
+            {
+              "id": "intervalo",
+              "time": "10:00",
+              "kind": "break",
+              "title": "Intervalo",
+              "description": "Pausa para café."
+            }
+          ]
+        }
+      ]
+    },
+    "location": {
+      "title": "Localização",
+      "venue": "Centro de Convenções de Exemplo",
+      "address": "Rua Fictícia, 100",
+      "access": "Entrada principal.",
+      "mapCaption": "Mapa esquemático",
+      "directions": {
+        "label": "Como chegar"
+      }
+    },
+    "registration": {
+      "title": "Inscrições",
+      "headline": "Escolha sua categoria",
+      "description": "Inscrição na plataforma externa.",
+      "ticketHeading": "Ingressos",
+      "freeLabel": "Gratuito",
+      "status": "open",
+      "statusLabels": {
+        "open": "Abertas",
+        "soon": "Em breve",
+        "closed": "Encerradas",
+        "sold-out": "Esgotadas"
+      },
+      "ctaLabel": "Fazer inscrição",
+      "tickets": [
+        {
+          "id": "geral",
+          "name": "Geral",
+          "description": "Acesso geral",
+          "price": {
+            "kind": "free"
+          }
+        },
+        {
+          "id": "oficinas",
+          "name": "Oficinas",
+          "description": "Inclui oficinas",
+          "price": {
+            "kind": "paid",
+            "amountInCents": 8900
+          }
+        }
+      ]
+    }
+  }
+}

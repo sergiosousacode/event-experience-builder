@@ -1,0 +1,82 @@
+{
+  "schemaVersion": 1,
+  "private": {
+    "administrative": {
+      "projectId": "casamento-exemplo",
+      "clientName": "Organização Fictícia",
+      "briefingOwner": "Equipe de Exemplo",
+      "briefingEmail": "briefing@example.com",
+      "publicationApprover": "Coordenação de Exemplo"
+    },
+    "commercial": {
+      "mode": "premium",
+      "projectType": "Casamento",
+      "audience": "Público do cenário fictício",
+      "goal": "Apresentar as informações principais do projeto",
+      "primaryAction": "conhecer_evento",
+      "scope": "Planejamento e publicação do site",
+      "deliveryDate": "2027-05-15",
+      "availability": {
+        "period": "90 dias",
+        "endAction": "desativar"
+      }
+    },
+    "sectionActivation": {
+      "about": true,
+      "registration": false
+    }
+  },
+  "technical": {
+    "starterSchemaVersion": 1,
+    "kind": "official",
+    "status": "draft",
+    "visualDirection": "Classic"
+  },
+  "content": {
+    "event": {
+      "title": "Celebração de Aurora e Bento",
+      "description": "Projeto fictício para validar o contrato do briefing.",
+      "format": "in-person",
+      "city": {
+        "name": "Vila de Exemplo",
+        "region": "CE",
+        "country": "BR"
+      },
+      "timing": {
+        "date": "2027-06-12",
+        "timeZone": "America/Fortaleza",
+        "window": {
+          "startsAt": "2027-06-12T16:00:00-03:00",
+          "endsAt": "2027-06-12T22:00:00-03:00"
+        }
+      }
+    },
+    "hero": {
+      "exploreLabel": "Saiba mais",
+      "scheduleLabel": "Ver programação"
+    },
+    "seo": {
+      "allowIndexing": false
+    },
+    "about": {
+      "label": "Sobre a celebração",
+      "title": "Nosso encontro",
+      "titleAccent": "Um dia para celebrar",
+      "introduction": "Uma cerimônia para reunir família e amizades.",
+      "purpose": "Compartilhar as informações da celebração."
+    }
+  },
+  "extraResources": [
+    {
+      "resource": "formulario",
+      "publicContent": {
+        "title": "Confirmar presença"
+      },
+      "internalRequirement": "RSVP por convite e gestão de acompanhantes em serviço separado. Nenhum dado de convidado no briefing."
+    },
+    {
+      "resource": "outro",
+      "internalRequirement": "Prever endereços distintos para cerimônia e recepção."
+    }
+  ]
+}
