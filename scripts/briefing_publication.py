@@ -211,3 +211,18 @@ def inspect_urls(data, report):
             valid = False
         if not valid:
             report.error("URL", path, "use uma URL HTTPS válida, sem credenciais e com porta válida.")
+
+
+def asset_selection(content, resources, visible, published):
+    """Distingue os vínculos nativos das referências para extensões."""
+    native = set()
+    if "speakers" in visible:
+        native.update(profile.get("photoAssetId")
+                      for profile in get(content, ("speakers", "profiles"), []))
+    if published:
+        native.add(content["seo"].get("socialImageAssetId"))
+    extensions = {get(resource, ("publicContent", "assetId")) for resource in resources}
+    if "footer" in visible:
+        extensions.update(entry.get("logoAssetId")
+                          for entry in get(content, ("footer", "partners", "entries"), []))
+    return native - {None}, extensions - {None}

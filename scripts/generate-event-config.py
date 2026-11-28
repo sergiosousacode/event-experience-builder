@@ -3,32 +3,30 @@
 import argparse
 from contextlib import ExitStack
 from datetime import UTC, date, datetime
+from fcntl import LOCK_EX, flock
 from io import BytesIO
 import json
 import os
 from pathlib import Path
 import sys
-import warnings
 
 from PIL import Image
 
-from briefing_assets import inspect_authorization, material_file
-from briefing_publication import PUBLIC_FIELDS
+from briefing_assets import (
+    image_inventory, image_size, inspect_authorization, is_image_asset, material_file, publication_file,
+)
+from briefing_publication import PUBLIC_FIELDS, asset_selection
 from briefing_review import Report, SCHEMA_PATH, reject_constant, strict_object, validate
-from client_files import directory, existing_file, inside, open_root, write_file
-
-
-class GenerationError(ValueError):
-    pass
+from client_files import directory, ensure_name_case, inside, open_root, read_file, write_file
+from event_config_update import (
+    PREFIX, SUFFIX, GenerationError, backup, make_plan, optional_content, print_plan,
+    private_state, remember, restore, save_plan, state_name, status_of,
+)
 
 
 MISSING = object()
 PUBLIC_PATHS = [tuple(field.split(".")) for field in PUBLIC_FIELDS]
 PUBLIC_BRANCHES = {path[:index] for path in PUBLIC_PATHS for index in range(len(path) + 1)}
-RASTER_EXTENSIONS = {
-    "JPEG": {".jpg", ".jpeg"}, "PNG": {".png"}, "WEBP": {".webp"},
-    "GIF": {".gif"}, "AVIF": {".avif"}, "ICO": {".ico"},
-}
 
 
 def project(value, path=()):
@@ -43,19 +41,12 @@ def project(value, path=()):
     return value
 
 
-def image_bytes(root, path, expected=None):
-    with material_file(root, path[1:]) as stream:
+def image_bytes(root, destination, expected=None, source=None):
+    with publication_file(root, destination, source) as stream:
         data = stream.read()
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        warnings.simplefilter("error", Image.DecompressionBombWarning)
-        with Image.open(BytesIO(data)) as image:
-            if Path(path).suffix.lower() not in RASTER_EXTENSIONS.get(image.format, set()):
-                raise GenerationError("o formato do ativo e a extensão raster precisam corresponder")
-            if expected is not None and image.size != expected:
-                raise GenerationError("dimensões da imagem divergem dos dados declarados")
-            width, height = image.size
-            image.verify()
+    width, height = image_size(BytesIO(data), destination, native=True)
+    if expected is not None and (width, height) != expected:
+        raise GenerationError("dimensões da imagem divergem dos dados declarados")
     return data, width, height
 
 
@@ -70,7 +61,7 @@ def resolve_image(asset, root, schema, as_of, portrait):
     path = publication["path"]
     expected = ((publication["width"], publication["height"])
                 if "width" in publication else None)
-    blob, width, height = image_bytes(root, path, expected)
+    blob, width, height = image_bytes(root, path, expected, source=asset["source"])
     payload = {path: blob}
     if not portrait:
         return {"path": path, "alt": publication["alt"]}, payload
@@ -150,7 +141,22 @@ def build_config(data, schema, root, publication, as_of, report):
             config["registrationDestination"] = destination
 
     assets = {asset["id"]: asset for asset in data["private"].get("assets", [])}
-    copied = {}
+    visible = experience["sections"] if mode == "express" else sections
+    native, extensions = asset_selection(data["content"], data.get("extraResources", []),
+                                         visible, publication and status == "published")
+    published_assets = set()
+    images = {}
+    registered, found = image_inventory(assets.values(), root)
+
+    for index, asset in enumerate(assets.values()):
+        if asset["id"] in native:
+            continue
+        if asset["id"] in extensions or asset["use"] in {"hero", "logo_evento", "logo_parceiro", "galeria"}:
+            report.info("ATIVO_EXTENSAO", ("private", "assets", index),
+                        "imagem fora da projeção nativa. Use somente em uma extensão aprovada.")
+        elif is_image_asset(asset):
+            report.info("ATIVO_FORA_ESCOPO", ("private", "assets", index),
+                        "imagem sem referência nativa ativa neste modo de geração.")
 
     def assign(target, field, asset_id, portrait, path):
         try:
@@ -161,70 +167,164 @@ def build_config(data, schema, root, publication, as_of, report):
             finding("ATIVO", path, "imagem omitida. Confira autorização, material local e formato raster.")
             return
         target[field] = attributes
-        copied.update(payload)
+        images.update(payload)
+        published_assets.add(asset_id)
 
-    if "speakers" in sections and (mode == "premium" or "speakers" in experience["sections"]):
+    if "speakers" in sections and "speakers" in visible:
         for index, profile in enumerate(data["content"]["speakers"]["profiles"]):
             asset_id = profile.get("photoAssetId")
             if asset_id:
                 assign(sections["speakers"]["profiles"][index], "photo", asset_id, True,
                        ("content", "speakers", "profiles", index, "photoAssetId"))
     asset_id = data["content"]["seo"].get("socialImageAssetId")
-    if publication and status == "published" and asset_id:
+    if asset_id in native:
         assign(config["seo"], "socialImage", asset_id, False, ("content", "seo", "socialImageAssetId"))
-    return config, copied
+    extension_images = sum(asset_id in extensions and asset_id not in native
+                           and is_image_asset(asset) for asset_id, asset in assets.items())
+    report.info("IMAGENS", (), f"{registered} registro(s), {found} encontrado(s) em materiais, "
+                f"{len(native)} selecionado(s) para o EventConfig, "
+                f"{registered - len(published_assets)} ignorado(s) pelo gerador "
+                f"({extension_images} com referência explícita em extensão).")
+    return config, images
 
 
 def serialize(config):
     payload = json.dumps(config, ensure_ascii=False, indent=2, allow_nan=False)
     for character in "<>&\u2028\u2029":
         payload = payload.replace(character, f"\\u{ord(character):04x}")
-    return ('import type { EventConfig } from "@/core/event-config";\n\n'
-            f'export const event: EventConfig = {payload};\n').encode("utf-8")
+    return PREFIX + payload.encode("utf-8") + SUFFIX
 
 
-def install(site, config, images, overwrite):
-    with open_root(site) as root, ExitStack() as stack:
-        content = stack.enter_context(directory(root, ("src", "content"), create=True))
-        if existing_file(content, "event.ts") and not overwrite:
-            raise GenerationError("event.ts já existe. Use --overwrite para substituir a configuração")
-        destinations = []
-        for path, data in images.items():
-            parts = path[1:].split("/")
-            parent = stack.enter_context(directory(root, ("public", *parts[:-1]), create=True))
-            name = parts[-1]
-            if existing_file(parent, name):
-                with material_file(parent, name) as stream:
-                    if stream.read() != data:
-                        raise GenerationError("já existe um ativo diferente no destino público")
-            else:
-                destinations.append((parent, name, data))
+def image_destinations(root, images):
+    pending = {}
+    for path, data in images.items():
+        *folders, name = path[1:].split("/")
+        try:
+            with directory(root, ("public", *folders), check_case=True) as parent:
+                ensure_name_case(parent, name)
+                if read_file(parent, name) != data:
+                    raise GenerationError(f"já existe um ativo diferente no destino público {path}")
+        except FileNotFoundError:
+            pending[path] = data
+        except GenerationError:
+            raise
+        except (ValueError, NotADirectoryError) as error:
+            raise GenerationError(f"destino público {path} conflita com um nome, tipo ou link existente") from error
+    return pending, len(images) - len(pending)
 
+
+def install(root, current, candidate, pending):
+    with ExitStack() as stack:
+        content = stack.enter_context(directory(root, ("src", "content"), create=True, check_case=True))
+        ensure_name_case(content, "event.ts")
         created = []
         try:
-            for parent, name, data in destinations:
-                write_file(parent, name, data)
+            for path, data in pending.items():
+                *folders, name = path[1:].split("/")
+                parent = stack.enter_context(directory(root, ("public", *folders), create=True, check_case=True))
+                ensure_name_case(parent, name)
+                write_file(parent, name, data, durable=True)
                 created.append((parent, name))
-            write_file(content, "event.ts", serialize(config), overwrite)
-        except (OSError, ValueError):
-            for parent, name in reversed(created):
-                os.unlink(name, dir_fd=parent)
+            if candidate != current:
+                write_file(content, "event.ts", candidate, overwrite=current is not None,
+                           durable=True, expected=current)
+        except (OSError, ValueError, KeyboardInterrupt):
+            # Uma interrupção após a troca não deve remover imagens da configuração instalada.
+            if candidate == current or optional_content(root) != candidate:
+                for parent, name in reversed(created):
+                    os.unlink(name, dir_fd=parent)
             raise
+    return len(created)
+
+
+def regenerate(args, state_parent, config, images):
+    preview = args.dry_run or args.prepare
+    candidate = serialize(config)
+    with open_root(args.site_dir) as root:
+        if not preview:
+            flock(root, LOCK_EX)
+        current = optional_content(root)
+        with private_state(state_parent, args.site_dir) as state:
+            status = status_of(state, current)
+        plan = make_plan(args.site_dir, current, candidate, config, images, status)
+        if preview or current is not None:
+            print_plan(plan)
+        if preview:
+            conflict = None
+            try:
+                pending, reused = image_destinations(root, images)
+                print(f"Imagens previstas: {len(pending)} nova(s), {reused} reutilizada(s).")
+            except (GenerationError, OSError) as error:
+                conflict = str(error) if isinstance(error, GenerationError) else "acesso inseguro aos destinos públicos"
+                plan["conflito_imagens"] = conflict
+            if args.prepare:
+                with private_state(state_parent, args.site_dir, create=True) as state:
+                    name = save_plan(state, candidate, plan)
+                print(f"Candidata e comparação privadas: {state_parent / state_name(args.site_dir) / name}")
+            if conflict:
+                raise GenerationError(conflict)
+            if status == "revisao-humana":
+                print("Configuração fora do histórico. Revise manualmente antes de integrar a candidata.")
+            elif status == "starter-v1":
+                print("Demonstração original do Starter v1.0.0. Confira a candidata antes de substituir.")
+            return None
+
+        if args.adopt:
+            if current != candidate:
+                raise GenerationError("a configuração atual difere da geração deste briefing. Adoção indisponível")
+            with private_state(state_parent, args.site_dir, create=True) as state:
+                remember(state, current)
+            print("Configuração idêntica registrada no histórico privado.")
+            return None
+
+        if status == "revisao-humana":
+            raise GenerationError("event.ts fora do histórico ou com personalizações. Use --prepare e revise manualmente")
+        if args.apply is not None and args.apply != plan["token"]:
+            raise GenerationError("a configuração atual, a candidata ou os materiais mudaram. Revise um novo plano")
+        pending, reused = image_destinations(root, images)
+        if current is not None and args.apply is None:
+            if args.overwrite and current == candidate and not pending:
+                return 0, reused
+            raise GenerationError("event.ts já existe. Revise com --prepare e autorize com --apply TOKEN")
+        with private_state(state_parent, args.site_dir, create=True) as state:
+            if current is not None and current != candidate:
+                backup_id = backup(state, current, candidate)
+                print(f"Backup privado: {backup_id}", flush=True)
+            remember(state, candidate)
+            copied = install(root, current, candidate, pending)
+        return copied, reused
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input", required=True, type=Path, help="briefing JSON privado")
+    parser.add_argument("--input", type=Path, help="briefing JSON privado")
     parser.add_argument("--site-dir", required=True, type=Path, help="diretório site existente")
     parser.add_argument("--materials-dir", type=Path, help="raiz privada de materiais")
     parser.add_argument("--mode", choices=("desenvolvimento", "publicacao"), default="desenvolvimento")
     parser.add_argument("--as-of", type=date.fromisoformat, help="data de avaliação das autorizações, igual ou posterior a hoje em UTC")
-    parser.add_argument("--overwrite", action="store_true", help="substitui apenas event.ts")
+    parser.add_argument("--state-dir", type=Path, help="pasta privada existente para histórico e relatórios")
+    actions = parser.add_mutually_exclusive_group()
+    actions.add_argument("--dry-run", action="store_true", help="compara sem gravar arquivos")
+    actions.add_argument("--prepare", action="store_true", help="salva candidata e comparação na área privada")
+    actions.add_argument("--apply", metavar="TOKEN", help="aplica a candidata revisada para o estado atual")
+    actions.add_argument("--adopt", action="store_true", help="registra uma geração anterior idêntica, sem gravar no site")
+    actions.add_argument("--rollback", metavar="ID", help="restaura o backup indicado se o site continua na versão esperada")
+    actions.add_argument("--overwrite", action="store_true", help="opção legada aceita em geração inicial ou reuso idêntico")
     args = parser.parse_args()
+    if not args.input and not (args.rollback and args.state_dir):
+        parser.error("informe --input ou use --rollback com --state-dir")
+    state_parent = args.state_dir or args.input.parent
     publication = args.mode == "publicacao"
     today = datetime.now(UTC).date()
     as_of = args.as_of or today
     try:
+        if args.rollback:
+            with open_root(args.site_dir) as root:
+                flock(root, LOCK_EX)
+                with private_state(state_parent, args.site_dir) as state:
+                    undo = restore(state, root, optional_content(root), args.rollback)
+            print(f"EventConfig restaurado. Backup da versão substituída: {undo}")
+            return 0
         if as_of < today:
             raise GenerationError("a geração exige avaliar as autorizações em data atual ou futura")
         if inside(args.input, args.site_dir):
@@ -262,12 +362,18 @@ def main():
             config, images = build_config(data, schema, root, publication, as_of, report)
             if report.print_summary():
                 return 1
-            install(args.site_dir, config, images, args.overwrite)
-        print(f"EventConfig gerado com {len(images)} arquivo(s) de imagem. Direção visual para Theme: "
+            result = regenerate(args, state_parent, config, images)
+        if result is None:
+            return 0
+        copied, reused = result
+        print(f"EventConfig gerado com {len(images)} arquivo(s) de imagem "
+              f"({copied} copiado(s), {reused} reutilizado(s)). Direção visual para Theme: "
               f"{data['technical']['visualDirection']}.")
         return 0
     except GenerationError as error:
         print(f"ERRO: {error}.", file=sys.stderr)
+    except KeyboardInterrupt:
+        print("ERRO: operação interrompida.", file=sys.stderr)
     except (OSError, ValueError, RuntimeError):
         print("ERRO: entrada inválida ou acesso local inseguro ou indisponível.", file=sys.stderr)
     return 1

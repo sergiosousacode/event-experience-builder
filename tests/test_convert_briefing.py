@@ -2,6 +2,7 @@
 from datetime import date, time
 from decimal import Decimal
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -268,6 +269,168 @@ class ConvertBriefingTests(unittest.TestCase):
         expected = self.prepare()
         self.assertEqual(self.read_output(self.cli("--overwrite")), expected)
 
+    def test_destino_privado_em_documentos_com_caminho_relativo_normalizado(self):
+        expected = self.prepare()
+        root = self.target.parent
+        (root / "rascunhos").mkdir()
+        (root / "documentos").mkdir()
+        self.target = Path(os.path.relpath(root / "rascunhos")) / ".." / "documentos" / "briefing.json"
+        self.assertEqual(self.read_output(self.cli()), expected)
+        self.assertEqual(self.target.stat().st_mode & 0o777, 0o600)
+
+    def test_recusa_destinos_publicos_por_componente_completo(self):
+        self.prepare()
+        root = self.target.parent
+        for name in ("public", "out", "dist", "build", ".next", "PUBLIC"):
+            with self.subTest(name=name):
+                folder = root / "site-isolado" / name / "nested"
+                folder.mkdir(parents=True)
+                self.target = folder / "briefing.json"
+                self.assert_rejected("destino privado em saída pública")
+                self.assertEqual(list(folder.iterdir()), [])
+
+    def test_recusa_destino_publico_relativo_com_pontos(self):
+        self.prepare()
+        root = self.target.parent
+        (root / "out").mkdir()
+        (root / "privado").mkdir()
+        self.target = Path(os.path.relpath(root / "privado")) / ".." / "out" / "." / "briefing.json"
+        self.assert_rejected("destino privado em saída pública")
+
+    def test_destino_ausente_em_saida_publica_nao_cria_diretorios(self):
+        self.prepare()
+        root = self.target.parent
+        self.target = root / "dist" / "publicacao" / "briefing.json"
+        self.assert_rejected("destino privado em saída pública")
+        self.assertFalse((root / "dist").exists())
+
+    def test_overwrite_recusa_destino_publico_e_preserva_arquivo_existente(self):
+        self.prepare()
+        self.target = self.target.parent / "dist" / "briefing.json"
+        self.target.parent.mkdir()
+        original = b"arquivo existente"
+        self.target.write_bytes(original)
+        run = self.cli("--overwrite")
+        self.assertEqual(run.returncode, 1, run.stderr)
+        self.assertIn("destino privado em saída pública", run.stderr)
+        self.assertEqual(self.target.read_bytes(), original)
+        self.assertEqual(list(self.target.parent.iterdir()), [self.target])
+
+    def test_recusa_alias_simbolico_de_diretorio_publico(self):
+        self.prepare()
+        root = self.target.parent
+        public = root / "public"
+        public.mkdir()
+        alias = root / "documentos"
+        alias.symlink_to(public, target_is_directory=True)
+        self.target = alias / "briefing.json"
+        self.assert_rejected("sem links simbólicos")
+        self.assertEqual(list(public.iterdir()), [])
+
+    def test_overwrite_recusa_arquivo_destino_simbolico(self):
+        self.prepare()
+        root = self.target.parent
+        existing = root / "out" / "original.json"
+        existing.parent.mkdir()
+        existing.write_bytes(b"preservar")
+        self.target.symlink_to(existing)
+        run = self.cli("--overwrite")
+        self.assertEqual(run.returncode, 1, run.stderr)
+        self.assertIn("sem link simbólico", run.stderr)
+        self.assertTrue(self.target.is_symlink())
+        self.assertEqual(existing.read_bytes(), b"preservar")
+
+    def test_bloqueia_exportacao_personalizada_dentro_de_projeto_next(self):
+        self.prepare()
+        site = self.target.parent / "portal"
+        export = site / "downloads"
+        export.mkdir(parents=True)
+        (site / "next.config.mjs").write_text('export default { distDir: "downloads" };')
+        self.target = export / "briefing.json"
+        self.assert_rejected("dentro de um projeto Next.js")
+        self.assertEqual(list(export.iterdir()), [])
+
+    def test_aceita_nomes_privados_que_contem_termos_de_publicacao(self):
+        expected = self.prepare()
+        self.target = self.target.parent / "publicacoes-internas" / "builder" / "briefing.json"
+        self.target.parent.mkdir(parents=True)
+        self.assertEqual(self.read_output(self.cli()), expected)
+
+    def test_cabecalho_alterado_sem_cascata_e_com_erros_independentes(self):
+        self.prepare(CONGRESS, [
+            ("Dias", "A1", "conteudo-privado-no-cabecalho"),
+            ("Administrativo", "B3", None),
+            ("Atividades", "C2", "25:30"),
+        ])
+        run = self.assert_rejected('Dias!A1: cabeçalho fora do modelo. Restaure "ID do dia"')
+        self.assertIn("Administrativo!B3", run.stderr)
+        self.assertIn("Atividades!C2 (Horário): horário inválido", run.stderr)
+        self.assertNotIn("Atividades!A", run.stderr)
+        self.assertNotIn("conteudo-privado", run.stderr)
+        self.assertIn("Resumo: 3 erro(s), 0 aviso(s).", run.stderr)
+
+    def test_cabecalhos_ausente_e_duplicado(self):
+        self.prepare(CONGRESS, [
+            ("Evento", "A1", None),
+            ("Atividades", "E1", "Tipo"),
+        ])
+        run = self.assert_rejected('Evento!A1 (Campo): cabeçalho ausente. Restaure "Campo"')
+        self.assertIn("Atividades!E1 (Tipo): cabeçalho duplicado", run.stderr)
+        self.assertIn("Atividades!D1", run.stderr)
+        self.assertIn("Resumo: 2 erro(s), 0 aviso(s).", run.stderr)
+
+    def test_referencia_nao_encontrada_e_referencia_ambigua(self):
+        self.prepare(CONGRESS, [
+            ("Dias", "A3", " DIA-1 "),
+            ("Dias", "B3", "2027-06-12"),
+            ("Dias", "C3", "Outro dia"),
+            ("Atividades", "A3", "id-privado-inexistente"),
+        ])
+        run = self.assert_rejected("Atividades!A2 (ID do dia): referência ambígua")
+        self.assertIn("Dias!A2", run.stderr)
+        self.assertIn("Dias!A3", run.stderr)
+        self.assertIn("Atividades!A3 (ID do dia): ID inexistente. Selecione um ID existente na aba Dias", run.stderr)
+        self.assertNotIn("id-privado", run.stderr)
+        self.assertIn("Resumo: 3 erro(s), 0 aviso(s).", run.stderr)
+
+    def test_multiplos_formatos_invalidos_preservam_saida_existente(self):
+        self.prepare(CONGRESS, [
+            ("Evento", "B5", "2027-02-30"),
+            ("Evento", "B6", "America/FusoInventado"),
+            ("Atividades", "C2", "25:30"),
+            ("Inscricoes", "B14", "https://usuario-privado:senha-privada@dominio-privado.example"),
+            ("Comercial", "B10", "R$ -5,00"),
+        ])
+        old = b'{"arquivo":"existente"}\n'
+        self.target.write_bytes(old)
+        run = self.cli("--overwrite")
+        self.assertEqual(run.returncode, 1, run.stderr)
+        self.assertEqual(self.target.read_bytes(), old)
+        for message in (
+            "Evento!B5 (Data local de referência): data de calendário inválida",
+            "Evento!B6 (Fuso horário): fuso horário desconhecido",
+            "Atividades!C2 (Horário): horário inválido",
+            "Inscricoes!B14 (Destino externo): URL inválida",
+            "Comercial!B10 (Orçamento negociado): orçamento inválido",
+        ):
+            self.assertIn(message, run.stderr)
+        self.assertNotIn("-privad", run.stderr)
+        self.assertNotIn("FusoInventado", run.stderr)
+        self.assertIn("Resumo: 5 erro(s), 0 aviso(s).", run.stderr)
+
+    def test_resumo_distingue_aviso_e_sucesso(self):
+        self.prepare(INSTITUTIONAL, [("Sobre", "B2", "Rótulo isolado")])
+        run = self.cli()
+        self.read_output(run)
+        self.assertIn("AVISO: Sobre!B2", run.stderr)
+        self.assertIn("INFO: Briefing JSON interno gerado e validado.", run.stdout)
+        self.assertIn("Resumo: 0 erro(s), 1 aviso(s).", run.stdout)
+
+    def test_rotulo_do_seletor_alterado_nao_invalida_campos_dependentes(self):
+        self.prepare(CONGRESS, [("Implementacao", "A3", "Tipo editorial")])
+        run = self.assert_rejected('Implementacao!A3: rótulo fora do modelo. Restaure "Tipo de conteúdo"')
+        self.assertNotIn("Implementacao!B4", run.stderr)
+        self.assertIn("Resumo: 1 erro(s), 0 aviso(s).", run.stderr)
 
 if __name__ == "__main__":
     unittest.main()

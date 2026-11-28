@@ -5,17 +5,17 @@ from collections import defaultdict
 from datetime import date, datetime, time
 from decimal import Decimal
 import json
-import os
 from pathlib import Path
 import re
 import sys
-from tempfile import NamedTemporaryFile
 from urllib.parse import urlsplit, urlunsplit
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
+from zoneinfo import available_timezones
 
 from briefing_fields import FIELDS
 from briefing_validation import get, relationship_issues, schema_messages
+from client_files import PrivateDestinationError, existing_file, private_directory, write_file
 from jsonschema import Draft202012Validator
 from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
@@ -67,6 +67,18 @@ JOINS = {
     "Atividades": "content.schedule.days",
     "Variantes_Imagem": "private.assets",
 }
+REFERENCE_SHEETS = {
+    "speakerId": "Perfis",
+    "photoAssetId": "Arquivos",
+    "logoAssetId": "Arquivos",
+    "socialImageAssetId": "Arquivos",
+    "assetId": "Arquivos",
+}
+PARENT_SHEETS = {
+    "content.speakers.profiles": "Perfis",
+    "content.schedule.days": "Dias",
+    "private.assets": "Arquivos",
+}
 BOOLEAN_FIELDS = {"allowIndexing", "confirmedEventDetails", "enabled"}
 INTEGER_FIELDS = {"starterSchemaVersion", "copyrightYear", "width", "height", "amountInCents"}
 URL_FIELDS = {"href", "url", "site", "officialOrigin", "redirectUrl", "destination"}
@@ -105,13 +117,13 @@ def normalize(path, value):
                     return datetime.strptime(text, template).date().isoformat()
                 except ValueError:
                     break
-        raise ValueError("informe uma data de calendário válida em AAAA-MM-DD ou DD/MM/AAAA")
+        raise ValueError("data de calendário inválida; use AAAA-MM-DD ou DD/MM/AAAA, por exemplo 2027-06-12")
     if key == "time":
         if isinstance(value, time) and not (value.second or value.microsecond or value.tzinfo):
             return value.strftime("%H:%M")
         if re.fullmatch(r"(?:[01]?[0-9]|2[0-3]):[0-5][0-9]", text):
             return text.zfill(5)
-        raise ValueError("informe um horário válido em HH:mm, sem segundos")
+        raise ValueError("horário inválido; use HH:mm de 00:00 a 23:59, sem segundos, por exemplo 09:00")
     if key in {"startsAt", "endsAt"}:
         if re.fullmatch(
             r"[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt ][0-9]{2}:[0-9]{2}"
@@ -124,19 +136,24 @@ def normalize(path, value):
                 return parsed.isoformat(timespec=timespec).replace("+00:00", "Z")
             except ValueError:
                 pass
-        raise ValueError("informe um instante válido em texto ISO com offset explícito ou Z")
+        raise ValueError("instante inválido; digite como texto ISO com offset ou Z, por exemplo 2027-06-12T09:00:00-03:00")
+    if key == "timeZone" and text not in available_timezones():
+        raise ValueError("fuso horário desconhecido; use um identificador IANA como America/Fortaleza ou UTC")
     if key == "budgetInCents":
         if re.fullmatch(r"[0-9]{1,9}(?:[.,][0-9]{1,2})?", text):
             return int(Decimal(text.replace(",", ".")) * 100)
-        raise ValueError("informe um valor decimal não negativo, sem milhar ou símbolo e com até duas casas")
+        raise ValueError("orçamento inválido; use a unidade da moeda, sem símbolo ou separador de milhar, com até duas casas, por exemplo 4500,00")
     if key in INTEGER_FIELDS:
         if type(value) is float and value.is_integer():
             text = str(int(value))
         if re.fullmatch(r"[0-9]{1,15}", text):
             return int(text)
-        unit = " em centésimos" if key == "amountInCents" else ""
-        raise ValueError(f"informe um número inteiro{unit}")
+        if key == "amountInCents":
+            raise ValueError("valor do ingresso inválido; use um inteiro em centésimos, por exemplo 8900 para R$ 89,00")
+        raise ValueError("valor inválido; informe um número inteiro sem separadores ou símbolos")
     if key in {"id", "projectId"} or key.endswith("Id"):
+        if not re.fullmatch(r"[a-z0-9]+(?:[-_][a-z0-9]+)*", text.lower()) or len(text) > 64:
+            raise ValueError("ID inválido; use até 64 letras ASCII ou dígitos, com hífen ou sublinhado entre grupos")
         return text.lower()
     if key in {"budgetCurrency", "currency"}:
         return text.upper()
@@ -149,7 +166,7 @@ def normalize(path, value):
         return text.capitalize() if key == "projectType" else text.title()
     if key in URL_FIELDS or (key == "source" and "://" in text):
         if re.search(r"[\s\\\x00-\x1f\x7f]", text):
-            raise ValueError("informe uma URL HTTPS sem espaços ou caracteres de controle")
+            raise ValueError("URL contém espaços ou caracteres proibidos; use um endereço como https://evento.example/inscricao")
         try:
             url = urlsplit(text)
             if (url.scheme != "https" or not url.hostname or url.username is not None
@@ -158,13 +175,28 @@ def normalize(path, value):
             host = url.hostname.encode("idna").decode("ascii").lower()
             netloc = f"{host}:{url.port}" if url.port is not None else host
         except (ValueError, UnicodeError):
-            raise ValueError("informe uma URL HTTPS válida, sem credenciais e com porta válida") from None
+            raise ValueError("URL inválida; use HTTPS com domínio e, se necessário, porta válida, sem usuário ou senha") from None
         if key == "officialOrigin":
             if url.path not in ("", "/") or "?" in text or "#" in text:
                 raise ValueError("informe somente a origem HTTPS, sem caminho, consulta ou fragmento")
             return urlunsplit(("https", netloc, "", "", ""))
         return urlunsplit(("https", netloc, url.path, url.query, url.fragment))
     return text
+
+
+def path_pattern(path):
+    pattern = ""
+    for part in path:
+        pattern += "[]" if isinstance(part, int) else ("." if pattern else "") + part
+    return pattern
+
+
+def within(path, prefix):
+    return path == prefix or path.startswith((prefix + ".", prefix + "[]"))
+
+
+class CommandError(Exception):
+    """Erro de uso com mensagem fixa, própria para exibição."""
 
 
 class Conversion:
@@ -178,7 +210,9 @@ class Conversion:
         self.errors = []
         self.warnings = []
         self.locations = {}
-        self.parents = defaultdict(dict)
+        self.parents = defaultdict(lambda: defaultdict(list))
+        self.unread = set()
+        self.invalid = set()
 
     def location(self, path):
         if path in self.locations:
@@ -186,91 +220,115 @@ class Conversion:
         for candidate, address in self.locations.items():
             if candidate[:len(path)] == path:
                 return address
-        for depth in range(len(path) - 1, 0, -1):
-            if path[:depth] in self.locations:
-                return self.locations[path[:depth]]
-        pattern = ""
-        for part in path:
-            pattern += "[]" if isinstance(part, int) else ("." if pattern else "") + part
+        pattern = path_pattern(path)
         for sheet, fields in FIELDS.items():
-            for field, mapped in fields.items():
-                if mapped == pattern or mapped.startswith((pattern + ".", pattern + "[]")):
+            for index, (field, mapped) in enumerate(fields.items(), start=1):
+                if mapped == pattern or within(mapped, pattern):
+                    if "[]" in mapped:
+                        return f"{sheet}!{get_column_letter(index)}1 ({field})"
                     return f"{sheet} ({field})"
-        return ".".join(map(str, path)) or "Briefing"
+        return "Briefing"
 
-    def read_value(self, field, path, cell, address):
+    def read_value(self, field, path, cell, address, errors):
         if cell.data_type in {"f", "e"}:
-            self.errors.append(f"{address} ({field}): use um valor literal válido, sem fórmulas.")
+            errors.append(f"{address} ({field}): substitua a fórmula ou o erro do Excel por um valor literal válido, sem fórmulas.")
             return None
         if cell.value is None or isinstance(cell.value, str) and not cell.value.strip():
             return None
         try:
             return normalize(path.removeprefix("@").split("."), cell.value)
         except ValueError as error:
-            self.errors.append(f"{address} ({field}): {error}.")
+            errors.append(f"{address} ({field}): {error}.")
             return None
 
-    def read_form(self, sheet, fields):
-        cells = {}
-        for row, (label, cell) in enumerate(
-            sheet.iter_rows(min_row=2, max_col=2), start=2
-        ):
-            field = label.value
-            if not isinstance(field, str) or field not in fields:
-                if cell.value is not None:
-                    self.errors.append(f"{sheet.title}!B{row}: campo fora do modelo.")
+    def read_labels(self, sheet, fields, labels, *, form):
+        positions = {}
+        explained = set()
+        expected_fields = tuple(fields)
+        observed = {value for value, _, _ in labels if isinstance(value, str)}
+        optional = {field for field, mapped in fields.items()
+                    if mapped.startswith("private.sectionActivation.")}
+        for index, (value, address, has_input) in enumerate(labels):
+            expected = expected_fields[index] if index < len(fields) else None
+            if isinstance(value, str) and value in fields:
+                if value not in positions:
+                    positions[value] = index
+                    continue
+                first = labels[positions[value]][1]
+                correction = f"Mantenha uma única ocorrência; a primeira está em {first}."
+                if expected and expected not in observed:
+                    explained.add(expected)
+                    correction += f' Restaure "{expected}" nesta posição.'
+                self.errors.append(f"{address} ({value}): {'rótulo' if form else 'cabeçalho'} duplicado. {correction}")
                 continue
-            address = f"{sheet.title}!B{row}"
-            if field in cells:
-                self.errors.append(f"{address} ({field}): campo repetido na ficha.")
+            if value is None and (form and not has_input or not form and expected is None):
                 continue
-            cells[field] = cell, address
+            label = "rótulo" if form else "cabeçalho"
+            state = "ausente" if value is None else "fora do modelo"
+            if expected and expected not in observed:
+                explained.add(expected)
+                correction = f'Restaure "{expected}" conforme o modelo.'
+            else:
+                correction = "Compare com o modelo e remova a entrada extra ou restaure o nome original."
+            self.errors.append(f"{address}: {label} {state}. {correction}")
+
+        for index, field in enumerate(fields):
+            if field in positions or field in optional:
+                continue
+            self.unread.add(fields[field])
+            if field not in explained:
+                coordinate = f"A{index + 2}" if form else f"{get_column_letter(index + 1)}1"
+                self.errors.append(f'{sheet.title}!{coordinate} ({field}): '
+                                   f'{"rótulo" if form else "cabeçalho"} ausente. '
+                                   f'Restaure "{field}" conforme o modelo.')
+        return positions
+
+    def read_form(self, sheet, fields, header):
+        for column, expected in enumerate(("Campo", "Preencher"), start=1):
+            if column > len(header) or header[column - 1].value != expected:
+                actual = header[column - 1].value if column <= len(header) else None
+                state = "ausente" if actual is None else "alterado"
+                if actual in ("Campo", "Preencher") and sum(cell.value == actual for cell in header[:2]) > 1:
+                    state = "duplicado"
+                self.errors.append(f'{sheet.title}!{get_column_letter(column)}1 ({expected}): '
+                                   f'cabeçalho {state}. Restaure "{expected}" conforme o modelo.')
+        rows = list(sheet.iter_rows(min_row=2, max_col=2))
+        labels = [(label.value, f"{sheet.title}!A{row}", cell.value is not None)
+                  for row, (label, cell) in enumerate(rows, start=2)]
+        positions = self.read_labels(sheet, fields, labels, form=True)
         section = SHEET_SECTION.get(sheet.title)
         control = ("private", "sectionActivation", section)
         for field, mapped in sorted(fields.items(), key=lambda item: not item[1].startswith("private.sectionActivation.")):
-            is_control = mapped.startswith("private.sectionActivation.")
-            if field not in cells:
-                if not is_control:
-                    self.errors.append(f"{sheet.title} ({field}): campo do modelo ausente na ficha.")
+            if field not in positions:
                 continue
-            cell, address = cells[field]
+            index = positions[field]
+            cell = rows[index][1]
+            address = f"{sheet.title}!B{index + 2}"
             path = tuple(mapped.split("."))
             self.locations[path] = f"{address} ({field})"
-            disabled = get(self.data, control) is False
-            diagnostics = len(self.errors)
-            value = self.read_value(field, mapped, cell, address)
-            if disabled and len(self.errors) > diagnostics:
-                del self.errors[diagnostics:]
-                self.warnings.append(f"{address} ({field}): preenchimento omitido pelo seletor Não.")
+            failures = []
+            value = self.read_value(field, mapped, cell, address, failures)
+            if failures:
+                if get(self.data, control) is False:
+                    self.warnings.append(f"{address} ({field}): preenchimento omitido pelo seletor Não. "
+                                         "Apague o valor se a seção continuar desativada.")
+                else:
+                    self.errors.extend(failures)
+                    self.invalid.add(path)
             if value is not None:
                 put(self.data, path, value)
 
-    def list_columns(self, sheet, fields, header):
-        columns = {}
-        for index, cell in enumerate(header):
-            field = cell.value
-            if not isinstance(field, str) or field not in fields:
-                if cell.value is not None:
-                    self.errors.append(f"{sheet.title}!{get_column_letter(index + 1)}1: cabeçalho fora do modelo.")
-                continue
-            if field in columns:
-                self.errors.append(f"{sheet.title}!{get_column_letter(index + 1)}1 ({field}): cabeçalho duplicado.")
-            columns[field] = index
-        for field in fields.keys() - columns.keys():
-            self.errors.append(f"{sheet.title} ({field}): coluna do modelo ausente.")
-        return columns
-
-    def read_list(self, sheet, fields):
-        header = next(sheet.iter_rows(max_row=1), ())
-        columns = self.list_columns(sheet, fields, header)
-        rows = sheet.iter_rows(min_row=2, max_col=len(header))
+    def read_list(self, sheet, fields, header):
+        labels = [(cell.value, f"{sheet.title}!{get_column_letter(index)}1", False)
+                  for index, cell in enumerate(header, start=1)]
+        columns = self.read_labels(sheet, fields, labels, form=False)
         if not columns:
             return
         section = SHEET_SECTION.get(sheet.title)
         disabled = get(self.data, ("private", "sectionActivation", section)) is False
         mapped_item = next(mapped for mapped in fields.values() if not mapped.startswith("@"))
         prefix = mapped_item.rsplit("[]", 1)[0]
-        for row_number, row in enumerate(rows, start=2):
+        for row_number, row in enumerate(sheet.iter_rows(min_row=2, max_col=len(header)), start=2):
             if not any(cell.value is not None and str(cell.value).strip() for cell in row):
                 continue
             if disabled:
@@ -281,33 +339,52 @@ class Conversion:
                 continue
             record = {}
             locations = {}
+            invalid = []
             parent = None
             for field, column in columns.items():
                 mapped = fields[field]
                 address = f"{sheet.title}!{get_column_letter(column + 1)}{row_number}"
-                value = self.read_value(field, mapped, row[column], address)
+                failures = []
+                value = self.read_value(field, mapped, row[column], address, failures)
+                self.errors.extend(failures)
                 if mapped.startswith("@"):
-                    parent = self.parents[JOINS[sheet.title]].get(value)
-                    if parent is None:
-                        self.errors.append(f"{address} ({field}): informe um ID existente na aba de origem.")
+                    source = JOINS[sheet.title]
+                    source_sheet = PARENT_SHEETS[source]
+                    matches = self.parents[source].get(value, [])
+                    if len(matches) == 1:
+                        parent = matches[0]
+                    elif len(matches) > 1:
+                        first, second = (self.location(item + ("id",)) for item in matches[:2])
+                        self.errors.append(f"{address} ({field}): referência ambígua; ID duplicado em "
+                                           f"{first} e {second}. Torne os IDs únicos e selecione o registro correto.")
+                    elif not failures:
+                        label = "campo obrigatório ausente" if value is None else "ID inexistente"
+                        if value is None or source + "[].id" not in self.unread:
+                            self.errors.append(f"{address} ({field}): {label}. "
+                                               f"Selecione um ID existente na aba {source_sheet}.")
                     continue
                 suffix = mapped.rsplit("[]", 1)[1].lstrip(".")
                 key = tuple(suffix.split(".")) if suffix else ()
                 locations[key] = f"{address} ({field})"
+                if failures:
+                    invalid.append(key)
                 if value is not None:
                     if key:
                         put(record, key, value)
                     else:
                         record = value
+                elif not key:
+                    record = None
             if sheet.title in JOINS:
                 if parent is None:
                     continue
                 list_path = parent + tuple(prefix.rsplit("[].", 1)[1].split("."))
             else:
                 list_path = tuple(prefix.split("."))
+            if record is None:
+                continue
             items = get(self.data, list_path)
             if items is None:
-                # A porção anterior ao pai pode conter índices de listas existentes.
                 owner = get(self.data, parent) if parent is not None else self.data
                 items = []
                 put(owner, list_path[len(parent):] if parent is not None else list_path, items)
@@ -316,8 +393,16 @@ class Conversion:
             self.locations[item_path] = next(iter(locations.values()))
             for key, address in locations.items():
                 self.locations[item_path + key] = address
-            if sheet.title in {"Perfis", "Dias", "Arquivos"} and "id" in record:
-                self.parents[prefix].setdefault(record["id"], item_path)
+            self.invalid.update(item_path + key for key in invalid)
+            if prefix in PARENT_SHEETS and "id" in record:
+                self.parents[prefix][record["id"]].append(item_path)
+
+    def blocked(self, path, *, missing=False):
+        pattern = path_pattern(path)
+        return any(within(pattern, item) or (
+            missing and within(item, pattern)) for item in self.unread) or any(
+                path == item or (missing and item[:len(path)] == path) for item in self.invalid
+            )
 
     def apply_activation(self):
         content = self.data["content"]
@@ -344,20 +429,32 @@ class Conversion:
                 if substantive or custom:
                     self.warnings.append(f"{self.location(control)}: conteúdo omitido pelo seletor Não.")
                 content.pop(section, None)
-            elif explicit is True and not block:
-                self.errors.append(f"{self.location(control)}: seção ativa sem campos preenchidos.")
+            elif explicit is True and not block and not self.blocked(path, missing=True):
+                self.errors.append(f"{self.location(control)}: seção ativa sem campos preenchidos. "
+                                   "Preencha os campos da seção e suas listas ou selecione Não.")
+                self.invalid.add(path)
             elif explicit is None and not substantive:
                 for key in custom:
                     self.warnings.append(f"{self.location(key)}: rótulo isolado sem conteúdo. Seção omitida.")
                 content.pop(section, None)
 
         for index, section in enumerate(self.data["technical"].get("sections", [])):
-            if isinstance(section, str) and section in SECTIONS and section not in content:
+            if (isinstance(section, str) and section in SECTIONS and section not in content
+                    and not self.blocked(("content", section), missing=True)):
                 address = self.location(("technical", "sections", index))
                 self.warnings.append(f"{address}: seção Express solicitada sem bloco de conteúdo utilizável.")
 
     def check_relationships(self):
         for path, message in relationship_issues(self.data):
+            source = REFERENCE_SHEETS.get(path[-1])
+            if source and next(iter(FIELDS[source].values())) in self.unread:
+                continue
+            if "duplicado nesta lista" in message:
+                index = path[-2]
+                siblings = get(self.data, path[:-2])
+                first = next(i for i in range(index)
+                             if siblings[i].get(path[-1]) == siblings[index].get(path[-1]))
+                message += f" Primeira ocorrência: {self.location(path[:-2] + (first, path[-1]))}."
             self.errors.append(f"{self.location(path)}: {message}")
 
     def validate(self):
@@ -365,8 +462,55 @@ class Conversion:
         Draft202012Validator.check_schema(schema)
         validator = Draft202012Validator(schema, format_checker=Draft202012Validator.FORMAT_CHECKER)
         for error in validator.iter_errors(self.data):
+            if self.conditional_input_unread(schema, error):
+                continue
             for path, message in schema_messages(error):
+                if self.blocked(path, missing=error.validator in {"required", "dependentRequired"}):
+                    continue
                 self.errors.append(f"{self.location(path)}: {message}")
+
+    def conditional_input_unread(self, schema_root, error):
+        # O jsonschema informa o ramo avaliado. Se um seletor não pôde ser
+        # lido, o ramo escolhido com os dados parciais pode ser enganoso.
+        if not (self.unread or self.invalid) or not {"then", "else"}.intersection(error.absolute_schema_path):
+            return False
+        schema = schema_root
+        instance_parts = iter(error.absolute_path)
+        path = ()
+        steps = iter(error.absolute_schema_path)
+        for step in steps:
+            while "$ref" in schema:
+                schema = schema_root["$defs"][schema["$ref"].rsplit("/", 1)[-1]]
+            if step in ("then", "else") and any(
+                self.blocked(path + term, missing=True) for term in condition_fields(schema["if"])
+            ):
+                return True
+            if step == "properties":
+                field = next(steps)
+                path += (next(instance_parts),)
+                schema = schema[step][field]
+            elif step == "items":
+                path += (next(instance_parts),)
+                schema = schema[step]
+            else:
+                schema = schema[step]
+        return False
+
+
+def condition_fields(schema, path=()):
+    for field in schema.get("required", ()):
+        # A presença de um objeto com propriedades já pode ser conhecida.
+        if field not in schema.get("properties", {}):
+            yield path + (field,)
+    for field, child in schema.get("properties", {}).items():
+        yield from condition_fields(child, path + (field,))
+    for operator in ("allOf", "anyOf", "oneOf"):
+        for child in schema.get(operator, ()):
+            yield from condition_fields(child, path)
+    if "not" in schema:
+        yield from condition_fields(schema["not"], path)
+    if path and ("const" in schema or "enum" in schema or "contains" in schema):
+        yield path
 
 
 def leaf_paths(block, prefix=()):
@@ -384,17 +528,17 @@ def convert(source):
     try:
         for name, fields in FIELDS.items():
             if name not in workbook.sheetnames:
-                result.errors.append(f"{name}: aba obrigatória do modelo ausente.")
+                result.errors.append(f"{name}: aba obrigatória do modelo ausente. "
+                                     "Restaure o nome original ou copie a aba do modelo oficial.")
+                result.unread.update(fields.values())
                 continue
             sheet = workbook[name]
             sheet.reset_dimensions()
-            if sheet["A1"].value == "Campo":
-                if sheet["B1"].value != "Preencher":
-                    result.errors.append(f"{name}!B1: cabeçalho Preencher ausente.")
-                else:
-                    result.read_form(sheet, fields)
+            header = next(sheet.iter_rows(max_row=1), ())
+            if any("[]" in mapped for mapped in fields.values()):
+                result.read_list(sheet, fields, header)
             else:
-                result.read_list(sheet, fields)
+                result.read_form(sheet, fields, header)
     finally:
         workbook.close()
 
@@ -408,65 +552,52 @@ def convert(source):
     return result
 
 
-def write_output(target, data, overwrite):
-    temporary_path = None
-    try:
-        with NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=target.parent, delete=False
-        ) as temporary:
-            temporary_path = Path(temporary.name)
-            json.dump(data, temporary, ensure_ascii=False, indent=2, allow_nan=False)
-            temporary.write("\n")
-        if overwrite:
-            os.replace(temporary_path, target)
-        else:
-            # Publica o arquivo completo com criação exclusiva, inclusive sob concorrência.
-            os.link(temporary_path, target)
-    finally:
-        if temporary_path is not None:
-            temporary_path.unlink(missing_ok=True)
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, required=True, help="planilha de entrada .xlsx")
     parser.add_argument("--output", type=Path, required=True, help="arquivo JSON interno de saída")
     parser.add_argument("--overwrite", action="store_true", help="autoriza substituir o JSON existente")
     args = parser.parse_args()
+    result = Conversion()
     try:
         if args.input.suffix.lower() != ".xlsx" or args.output.suffix.lower() != ".json":
-            raise ValueError("use entrada .xlsx e saída .json")
-        if args.input.resolve() == args.output.resolve():
-            raise ValueError("a saída deve ser diferente da planilha de entrada")
-        if "public" in args.output.absolute().parts[:-1] or "public" in args.output.resolve().parts[:-1]:
-            raise ValueError("o briefing interno deve ficar fora de pastas public")
+            raise CommandError("use entrada .xlsx e saída .json")
         if not args.input.is_file():
-            raise ValueError("arquivo de entrada inexistente ou inacessível")
-        if not args.overwrite and os.path.lexists(args.output):
-            raise FileExistsError
-        try:
-            result = convert(args.input)
-        except (BadZipFile, InvalidFileException, ParseError, ValueError, KeyError, TypeError, EOFError):
-            print("Erro: não foi possível ler a estrutura da planilha XLSX.", file=sys.stderr)
-            return 1
-        for warning in dict.fromkeys(result.warnings):
-            print(f"Aviso: {warning}", file=sys.stderr)
-        if result.errors:
-            for error in dict.fromkeys(result.errors):
-                print(f"Erro: {error}", file=sys.stderr)
-            return 1
-        write_output(args.output, result.data, args.overwrite)
+            raise CommandError("arquivo de entrada inexistente ou inacessível; confira o caminho informado em --input")
+        with private_directory(args.output.parent) as output:
+            try:
+                exists = existing_file(output, args.output.name)
+            except ValueError as error:
+                raise CommandError("a saída precisa ser um arquivo regular em uma pasta privada, sem link simbólico") from error
+            if exists and args.input.samefile(args.output):
+                raise CommandError("a saída deve ser diferente da planilha de entrada")
+            if exists and not args.overwrite:
+                raise FileExistsError
+            try:
+                result = convert(args.input)
+            except (BadZipFile, InvalidFileException, ParseError, ValueError, KeyError, TypeError, EOFError):
+                result.errors.append("não foi possível ler a estrutura da planilha XLSX. Abra o arquivo no Excel ou use uma cópia do modelo oficial.")
+            if not result.errors:
+                payload = json.dumps(result.data, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+                write_file(output, args.output.name, payload.encode("utf-8"), args.overwrite, mode=0o600)
     except FileExistsError:
-        print("Erro: a saída já existe. Use --overwrite para autorizar a substituição.", file=sys.stderr)
-        return 1
-    except ValueError as error:
-        print(f"Erro: {error}", file=sys.stderr)
-        return 1
-    except OSError:
-        print("Erro: não foi possível ler a entrada ou gravar no diretório de saída.", file=sys.stderr)
-        return 1
-    print("Briefing JSON interno gerado e validado.")
-    return 0
+        result.errors.append("a saída já existe. Use --overwrite para autorizar a substituição.")
+    except (CommandError, PrivateDestinationError) as error:
+        result.errors.append(str(error))
+    except (OSError, ValueError):
+        result.errors.append("não foi possível ler a entrada ou gravar a saída. Confira os caminhos e as permissões.")
+
+    errors = list(dict.fromkeys(result.errors))
+    warnings = list(dict.fromkeys(result.warnings))
+    for error in errors:
+        print(f"ERRO: {error}", file=sys.stderr)
+    for warning in warnings:
+        print(f"AVISO: {warning}", file=sys.stderr)
+    if not errors:
+        print("INFO: Briefing JSON interno gerado e validado.")
+    print(f"Resumo: {len(errors)} erro(s), {len(warnings)} aviso(s).",
+          file=sys.stderr if errors else sys.stdout)
+    return int(bool(errors))
 
 
 if __name__ == "__main__":

@@ -12,17 +12,13 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 from jsonschema import Draft202012Validator
 
 from briefing_assets import inspect_assets
-from briefing_publication import inspect_privacy, inspect_urls, walk
+from briefing_compatibility import PERIOD_DAYS, inspect_compatibility, inspect_sections
+from briefing_publication import asset_selection, inspect_privacy, inspect_urls, walk
 from briefing_validation import get, relationship_issues, schema_messages
 
 
 SCHEMA_PATH = Path(__file__).resolve().parents[1] / "references" / "briefing-schema.json"
 ORDER = ("hero", "about", "speakers", "schedule", "location", "registration", "footer")
-PERIOD_DAYS = {"30 dias": 30, "60 dias": 60, "90 dias": 90}
-ADAPTATION = {
-    "faq", "galeria", "hospedagem_visitantes", "politica", "materiais_pos_evento",
-    "depoimento", "contagem_regressiva",
-}
 INTL_CHECK = """
 const { locale, dateStyle, hourCycle, currencies } = JSON.parse(
   require('node:fs').readFileSync(0, 'utf8')
@@ -226,7 +222,7 @@ def validate_commerce(private, technical, content, report):
     validate_formatting(commercial, technical, content, report)
 
 
-def validate_starter(private, technical, content, resources, report):
+def validate_starter(private, technical, content, report):
     mode = private["commercial"]["mode"]
     requested = technical["sections"] if mode == "express" else ORDER
     visible = [section for section in requested if section != "footer" and section in content]
@@ -238,7 +234,7 @@ def validate_starter(private, technical, content, resources, report):
         for index, section in enumerate(requested):
             if section not in content:
                 report.warn("SECAO_OCULTA", ("technical", "sections", index),
-                            "seção Express solicitada sem bloco disponível.")
+                            "seção Express solicitada sem bloco disponível. Preencha o conteúdo ou retire a seção da seleção.")
         if "footer" in requested and requested[-1] != "footer":
             report.warn("ORDEM", ("technical", "sections"), "o Starter renderiza o rodapé ao final.")
     if not visible:
@@ -282,12 +278,6 @@ def validate_starter(private, technical, content, resources, report):
                 report.warn("CONTEUDO_DEMO", ("content", section, "demoNotice"),
                             "há um aviso de demonstração em conteúdo oficial publicado.")
 
-    for index, resource in enumerate(resources):
-        path = ("extraResources", index, "resource")
-        if resource["resource"] in ADAPTATION:
-            report.warn("ADAPTACAO", path, "recurso depende de adaptação de conteúdo ou layout do Starter.")
-        else:
-            report.warn("DESENVOLVIMENTO", path, "recurso depende de desenvolvimento ou integração adicional.")
     partners = get(content, ("footer", "partners", "entries"), [])
     if any({"category", "site", "logoAssetId"} & partner.keys() for partner in partners):
         report.warn("ADAPTACAO", ("content", "footer", "partners"),
@@ -295,26 +285,13 @@ def validate_starter(private, technical, content, resources, report):
     return visible, published
 
 
-def selected_assets(content, resources, visible, published):
-    selected = set()
-    speakers = content.get("speakers", {}).get("profiles", [])
-    if "speakers" in visible:
-        selected.update(profile.get("photoAssetId") for profile in speakers)
-    if "footer" in visible:
-        selected.update(entry.get("logoAssetId")
-                        for entry in get(content, ("footer", "partners", "entries"), []))
-    selected.update(get(resource, ("publicContent", "assetId")) for resource in resources)
-    if published:
-        selected.add(content["seo"].get("socialImageAssetId"))
-    selected.discard(None)
-    return selected
-
-
 def validate(data, schema, level, materials, as_of):
     report = Report(level == "publicacao", schema)
     inspect_privacy(data, report)
     validator = Draft202012Validator(schema, format_checker=Draft202012Validator.FORMAT_CHECKER)
     errors = list(validator.iter_errors(data))
+    if isinstance(data, dict):
+        inspect_sections(data, report)
     if errors:
         for error in errors:
             for path, message in schema_messages(error):
@@ -330,9 +307,10 @@ def validate(data, schema, level, materials, as_of):
         report.error("CRONOLOGIA", ("content", "event", "timing"), "conversão de fuso fora do calendário suportado.")
     validate_commerce(private, technical, content, report)
     resources = data.get("extraResources", [])
-    visible, published = validate_starter(private, technical, content, resources, report)
-    inspect_assets(private.get("assets", []), selected_assets(content, resources, visible, published),
-                   materials, as_of, report)
+    visible, published = validate_starter(private, technical, content, report)
+    inspect_compatibility(private, technical, content, resources, visible, report)
+    native, extensions = asset_selection(content, resources, visible, published)
+    inspect_assets(private.get("assets", []), native | extensions, native, materials, as_of, report)
     return report
 
 

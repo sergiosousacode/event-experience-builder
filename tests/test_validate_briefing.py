@@ -275,6 +275,115 @@ class ValidateBriefingTests(unittest.TestCase):
         self.assert_result(self.cli(data), 0, "AVISO [ADAPTACAO] extraResources.2.resource",
                            "AVISO [DESENVOLVIMENTO] extraResources.0.resource", "INFO [NATIVO] content.hero")
 
+    def test_compatibilidade_express_com_galeria_personalizada(self):
+        data = self.load()
+        data["extraResources"] = [{"resource": "galeria"}]
+        self.assert_result(self.cli(data), 0, "AVISO [EXTENSAO_VISUAL] extraResources.0.resource",
+                           "AVISO [REVISAO_COMERCIAL] extraResources.0.resource", "modelo Express")
+
+    def test_compatibilidade_premium_com_pagamento_integrado(self):
+        data = self.load(WEDDING)
+        data["extraResources"] = [{
+            "resource": "pagamento",
+            "publicContent": {"url": "https://pagamentos.example.com/checkout"},
+            "internalRequirement": "Integração aprovada em anotação fictícia reservada.",
+        }]
+        data["private"]["commercial"]["scope"] = "Aprovação fictícia reservada."
+        run = self.cli(data)
+        self.assert_result(run, 0, "AVISO [INFRAESTRUTURA_ADICIONAL] extraResources.0.resource",
+                           "provedor, backend, confirmação e registro das transações",
+                           "AVISO [REVISAO_COMERCIAL] extraResources.0.resource", "modelo Premium")
+        self.assertNotIn("fictícia reservada", run.stdout + run.stderr)
+
+    def test_compatibilidade_casamento_com_rsvp(self):
+        run = self.cli(self.load(WEDDING))
+        self.assert_result(run, 0, "AVISO [INFRAESTRUTURA_ADICIONAL] extraResources.0.resource",
+                           "RSVP", "acompanhantes", "retenção", "AVISO [REVISAO_COMERCIAL] extraResources.0.resource")
+
+    def test_compatibilidade_festival_com_galeria_e_contagem_regressiva(self):
+        data = self.load(WEDDING)
+        data["private"]["commercial"]["projectType"] = "Festival"
+        data["extraResources"] = [{"resource": "galeria"}, {"resource": "contagem_regressiva"}]
+        self.assert_result(self.cli(data), 0, "AVISO [EXTENSAO_VISUAL] extraResources.0.resource",
+                           "AVISO [EXTENSAO_VISUAL] extraResources.1.resource", "instante-alvo e o fuso")
+
+    def test_compatibilidade_link_externo_de_inscricao(self):
+        run = self.cli(self.load())
+        self.assert_result(run, 0, "INFO [CONFIGURAVEL] content.registration.destination",
+                           "link externo de inscrição")
+        self.assertNotIn("[INFRAESTRUTURA_ADICIONAL]", run.stdout)
+
+    def test_compatibilidade_checkout_externo_sem_requisito_de_integracao(self):
+        data = self.load()
+        data["extraResources"] = [{
+            "resource": "pagamento", "publicContent": {"url": "https://pagamentos.example.com/checkout"},
+        }]
+        run = self.cli(data)
+        self.assert_result(run, 0, "INFO [CONFIGURAVEL] extraResources.0.resource",
+                           "entrega se limita ao encaminhamento", "AVISO [REVISAO_COMERCIAL] extraResources.0.resource")
+        self.assertNotIn("[INFRAESTRUTURA_ADICIONAL] extraResources.0.resource", run.stdout)
+        self.assertNotIn("[DESENVOLVIMENTO] extraResources.0.resource", run.stdout)
+
+    def test_compatibilidade_formulario_persistente(self):
+        data = self.load()
+        data["extraResources"] = [{"resource": "formulario", "internalRequirement": "Guardar respostas."}]
+        self.assert_result(self.cli(data), 0, "AVISO [INFRAESTRUTURA_ADICIONAL] extraResources.0.resource",
+                           "formulário persistente", "banco de dados ou armazenamento gerenciado")
+
+    def test_compatibilidade_painel_administrativo(self):
+        data = self.load()
+        data["extraResources"] = [{"resource": "painel"}]
+        self.assert_result(self.cli(data), 0, "AVISO [INFRAESTRUTURA_ADICIONAL] extraResources.0.resource",
+                           "backend ou CMS", "autenticação, autorização e armazenamento")
+
+    def test_compatibilidade_institucional_permanente(self):
+        run = self.cli(self.load(INSTITUTIONAL))
+        self.assert_result(run, 0, "AVISO [ADAPTACAO_ESTRUTURAL] content.event.timing",
+                           "INFO [CONFIGURAVEL] private.commercial.availability.period",
+                           "AVISO [REVISAO_COMERCIAL] extraResources.0.resource")
+        self.assertNotIn("janela contratual termina", run.stdout)
+
+    def test_compatibilidade_secao_selecionada_sem_conteudo(self):
+        data = self.load()
+        data["technical"]["sections"].append("about")
+        self.assert_result(self.cli(data), 0, "AVISO [SECAO_OCULTA] technical.sections.5",
+                           "Preencha o conteúdo ou retire a seção da seleção")
+
+    def test_compatibilidade_conteudo_fora_da_selecao_express(self):
+        data = self.load()
+        data["technical"]["sections"].remove("speakers")
+        self.assert_result(self.cli(data), 0, "AVISO [SECAO_DESATIVADA] content.speakers",
+                           "Inclua a seção ou confirme a omissão")
+
+    def test_compatibilidade_conteudo_com_seletor_desativado(self):
+        data = self.load()
+        data["private"]["sectionActivation"] = {"speakers": False}
+        self.assert_result(self.cli(data), 1, "ERRO [SECAO_DESATIVADA] content.speakers",
+                           "Ative a seção ou retire o bloco", "ERRO [SCHEMA]")
+
+    def test_compatibilidade_disponibilidade_inicia_apos_inicio_do_evento(self):
+        data = self.load()
+        availability = data["private"]["commercial"]["availability"]
+        availability["startsAt"] = "2027-06-12T12:01:00Z"
+        self.assert_result(self.cli(data), 0, "AVISO [REVISAO_COMERCIAL] private.commercial.availability.startsAt",
+                           "começa após o início do evento")
+        availability["startsAt"] = "2027-06-12T12:00:00Z"
+        run = self.cli(data)
+        self.assert_result(run, 0)
+        self.assertNotIn("começa após o início do evento", run.stdout)
+
+    def test_compatibilidade_disponibilidade_termina_durante_evento(self):
+        data = self.publication_ready()
+        data["private"]["commercial"]["availability"].update(period="30 dias", startsAt="2027-05-13T12:00:00Z")
+        self.assert_result(self.publish(data), 1, "ERRO [REVISAO_COMERCIAL] private.commercial.availability",
+                           "termina antes do fim do evento")
+
+    def test_compatibilidade_materiais_pos_evento_com_desativacao(self):
+        data = self.load(WEDDING)
+        data["extraResources"] = [{"resource": "materiais_pos_evento"}]
+        self.assert_result(self.cli(data), 0, "AVISO [REVISAO_COMERCIAL] private.commercial.availability.endAction",
+                           "prazo de acesso e um destino após o encerramento")
+
     def test_ordem_e_visibilidade_express(self):
         data = self.load()
         data["technical"]["sections"] = ["footer", "hero", "registration", "speakers"]

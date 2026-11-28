@@ -1,4 +1,6 @@
-# Seções reutilizáveis
+# Planejamento de seções
+
+Use os blocos abaixo como roteiro editorial. A [matriz de compatibilidade](briefing-contract.md#compatibilidade-técnica-e-comercial) indica quais blocos existem no Starter e quais exigem extensão, como o FAQ e a galeria.
 
 ## Essenciais
 Hero (nome, proposta, data, local, CTA); sobre; programação; inscrição/ingressos; FAQ; rodapé com contato e políticas.
@@ -11,7 +13,7 @@ Um CTA primário por etapa; feedback após envio; estados de carregamento/erro/s
 
 ## Modelo de conteúdo
 
-No Starter v1.0.0 use o contrato `EventConfig` e os módulos de `src/content/`. Os campos abaixo representam um modelo conceitual para planejar o conteúdo.
+No Starter v1.0.0 use o contrato `EventConfig` e os módulos de `src/content/`. Os campos abaixo e o [exemplo conceitual](../assets/templates/event.example.json) servem ao planejamento editorial. Para entrada de dados no Builder, use a planilha oficial ou o [Schema do briefing](briefing-schema.json).
 
 `event`: slug, title, subtitle, startsAt, endsAt, timezone, venue, city, onlineUrl, registrationUrl, status.
 `theme`: colors, fonts, layoutVariant, motionLevel.

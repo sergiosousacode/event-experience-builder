@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import sys
 
-from client_files import directory, open_root, write_file
+from client_files import directory, private_directory, write_file
 
 
 TEMPLATE = Path(__file__).resolve().parents[1] / "assets" / "briefing-template.xlsx"
@@ -24,8 +24,7 @@ def create_client(base, project_id, slug):
         if marker.is_file() or marker.is_symlink() or os.path.lexists(marker / "HEAD"):
             raise ValueError("a área privada do cliente precisa ficar fora de um repositório Git.")
     template = TEMPLATE.read_bytes()
-    base.mkdir(parents=True, exist_ok=True)
-    with open_root(base) as root:
+    with private_directory(base, create=True) as root:
         os.mkdir(name, mode=0o700, dir_fd=root)
         with directory(root, (name,)) as client:
             created = []

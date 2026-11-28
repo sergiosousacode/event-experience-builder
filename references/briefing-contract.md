@@ -1,8 +1,10 @@
 # Contrato do briefing comercial v1
 
-O [JSON Schema](briefing-schema.json) usa Draft 2020-12. `schemaVersion: 1` versiona o briefing interno. `technical.starterSchemaVersion: 1` registra a versão contratual do Starter que o projeto toma como base. A planilha da etapa 09.2.1 permanece a fonte dos campos de entrada. Os [exemplos válidos](briefing-examples/valid/) e [inválidos](briefing-examples/invalid/) são fictícios.
+O [JSON Schema](briefing-schema.json) usa Draft 2020-12. `schemaVersion: 1` versiona o briefing interno. `technical.starterSchemaVersion: 1` registra a versão contratual do Starter que o projeto toma como base. A [planilha oficial](../assets/briefing-template.xlsx) define os campos de entrada do fluxo Excel. Os [exemplos válidos](briefing-examples/valid/) e [inválidos](briefing-examples/invalid/) são fictícios.
 
 ## Fronteira de publicação
+
+O JSON de entrada e saída do conversor é privado. Use a [política de destinos privados](client-operations.md#destinos-aceitos-para-gravações-privadas) para escolher o diretório da conversão, os relatórios, as candidatas e o histórico.
 
 | Bloco | Finalidade |
 | --- | --- |
@@ -18,10 +20,10 @@ Todos os objetos têm propriedades fechadas. Novos campos exigem revisão do con
 - Converta Express e Premium para `express` e `premium`, seletores Sim e Não para booleanos e período para o texto aprovado na planilha. Tipo de projeto, direção visual, modo e período são dimensões independentes.
 - Converta células vazias em propriedades omitidas. Remova espaços periféricos e trate células só com espaços como vazias. Ignore exemplos, cabeçalhos e linhas vazias. Agrupe as linhas filhas com os IDs da planilha e preserve a ordem. As chaves de junção consumidas no agrupamento não precisam de cópia no documento normalizado.
 - Para cada ficha opcional, `private.sectionActivation.<seção>` igual a `true` exige um bloco completo em `content`. `false` exige que o bloco esteja ausente. Sem seletor, determine o uso pelo conteúdo substantivo da ficha e das listas auxiliares. Rótulos padrão ou personalizados isolados não geram bloco. Preserve os rótulos obrigatórios quando o bloco estiver ativo. Em particular, o rodapé sem decisão explícita exige contato substantivo, navegação preenchida, redes, parceiros ou crédito.
-- Conteúdo substantivo incompleto pede correção antes de gerar o bloco. Sinalize conteúdo preenchido com seletor Não, rótulo personalizado isolado e seção pedida no Express sem conteúdo. O JSON Schema valida o documento normalizado. A identificação dos sinais e avisos na planilha pertence à revisão ou ao futuro conversor.
+- Conteúdo substantivo incompleto pede correção antes de gerar o bloco. Sinalize conteúdo preenchido com seletor Não, rótulo personalizado isolado e seção pedida no Express sem conteúdo. O JSON Schema valida o documento normalizado. O conversor identifica esses sinais durante a leitura da planilha. O [manual de diagnóstico](troubleshooting.md) orienta a correção.
 - Em Express, `technical.sections` continua sendo a lista ordenada de exibição. Pode existir conteúdo completo de uma seção ausente dessa lista, por exemplo, perfis que só alimentam a agenda. Em Premium, a disponibilidade resulta da presença de blocos, na ordem fixa do Starter.
 - Projetos sem evento datado podem omitir `content.event.timing`. Ao informar um evento datado, o bloco exige data, fuso e formato. Conteúdo oficial datado exige janela e datas nos dias de agenda. Para demo, omita datas de dias pendentes e a janela ausente. Formato online exige rótulo, omite cidade e impede o bloco de localização física. Essa restrição evita guardar conteúdo de localização que o Starter ocultaria.
-- Período temporário exige uma ação de encerramento e admite data inicial pendente. Redirecionar exige destino HTTPS. Período permanente permite registrar o início, com encerramento e redirecionamento omitidos. Calcule o fim de um período temporário em dias corridos a partir da publicação efetiva, no fuso acordado.
+- Período temporário exige uma ação de encerramento e admite data inicial pendente. Redirecionar exige destino HTTPS. Período permanente permite registrar o início, com encerramento e redirecionamento omitidos. Calcule o fim de um período temporário em dias corridos a partir de `availability.startsAt`, no fuso acordado.
 
 ## Limites e formatos
 
@@ -46,6 +48,14 @@ Todos os objetos têm propriedades fechadas. Novos campos exigem revisão do con
 | `content.seo` | `seo`. Para demo emita `allowIndexing: false`. Em oficial, resolva `socialImageAssetId` para `socialImage: { path, alt }` e emita `confirmedEventDetails` somente quando verdadeiro e aplicável. O Starter aplica SEO oficial no estado `published` e só gera Schema.org Event para localização física disponível. |
 | Demais campos de `private`, `extraResources` e ativos fora dos mapeamentos acima | Planejamento, operação ou extensões. Sem campo no EventConfig v1. |
 
+### Regeneração e propriedade do arquivo
+
+O gerador emite um literal JSON tipado como `EventConfig` em `src/content/event.ts`. A primeira geração registra seus bytes no histórico privado. Atualizações automáticas exigem que a configuração instalada corresponda a um registro de geração ou à demonstração original da tag v1.0.0. Este último caso é identificado pela soma SHA-256 do arquivo. Qualquer divergência do histórico exige revisão humana, mesmo que o conteúdo seja um literal comparável.
+
+O relatório de comparação trata o arquivo como dados e suporta apenas a declaração emitida pelo gerador. Imports adicionais, expressões, funções ou outras formas de código TypeScript ficam para revisão manual. O histórico mantém candidatas, relatórios e backups em uma pasta privada por caminho de site. Mantenha o mesmo `--state-dir` entre operações. Se o site mudar de local, um arquivo idêntico à geração por um briefing anterior pode ser registrado com `--adopt`.
+
+O gerador serializa aplicações e rollbacks concorrentes entre suas próprias instâncias. Evite edições por outros processos durante a troca. Consulte os [limites de atomicidade](known-limitations.md) e o [procedimento de regeneração e rollback](client-operations.md#regenerar-a-configuração-de-um-site-existente).
+
 ## Validação automatizada do briefing
 
 A partir da raiz, instale as [dependências Python](../requirements-briefing.txt) em um ambiente virtual. Use Python 3.11 ou superior e Node.js com `Intl.supportedValuesOf` e os dados de locale do projeto consumidor. O ambiente verificado usou Node.js 22. O Python usa a base IANA do sistema ou o pacote `tzdata`. Pillow inspeciona os arquivos de imagem locais.
@@ -58,26 +68,49 @@ python3 scripts/validate-briefing.py --input /caminho/privado/briefing.json \
 python3 -m unittest discover -s tests -v
 ```
 
-O nível padrão `briefing` avalia a consistência para desenvolvimento. `publicacao` aplica também os requisitos operacionais de prontidão para o Starter v1.0.0. A saída distingue erro, aviso e informação e omite valores do briefing. O código é `0` para execução sem erros impeditivos, `1` para erros de validação e `2` para entrada ou argumentos inválidos. A validação semântica depende da aprovação estrutural. A inspeção de privacidade também roda quando o Schema rejeita os dados.
+O nível padrão `briefing` avalia a consistência para desenvolvimento. `publicacao` aplica também os requisitos operacionais de prontidão para o Starter v1.0.0. A saída distingue erro, aviso e informação e omite valores do briefing. O código é `0` para execução sem erros impeditivos, `1` para erros de validação e `2` para entrada ou argumentos inválidos. A classificação técnica e comercial depende da aprovação estrutural. A inspeção de privacidade e os diagnósticos de conflito entre seletor e bloco também rodam quando o Schema rejeita os dados.
 
 | Área | Verificações automatizadas |
 | --- | --- |
 | Calendário | Fuso IANA, data local de início, ordenação dos instantes e compatibilidade dos offsets numéricos com o fuso do evento. `Z` representa UTC e é convertido para o fuso local. As atividades datadas ficam entre o início inclusivo e o término exclusivo. Horas locais inexistentes são erros, horas ambíguas geram aviso. Demos podem omitir datas pendentes. |
-| Comercial | Validade estrutural de responsáveis, valores, período e ação de encerramento. Início temporário a confirmar no briefing, obrigatório para prontidão. O prazo em dias corridos parte do início contratual e independe do evento. Indique responsável por manutenção em site permanente ou com arquivamento, e responsável pelo deploy em publicação. O locale e a moeda são conferidos pelo `Intl` local. |
+| Comercial | Validade estrutural de responsáveis, valores, período e ação de encerramento. Início temporário a confirmar no briefing, obrigatório para prontidão. O prazo em dias corridos parte do início contratual. A validação compara a janela resultante com o período do evento e revisa a transição pós-evento. Indique responsável por manutenção em site permanente ou com arquivamento, e responsável pelo deploy em publicação. O locale e a moeda são conferidos pelo `Intl` local. |
 | Vínculos | Unicidade de IDs por coleção, IDs de atividades por dia, larguras de variantes por imagem e chaves da navegação. Valida referências de palestrantes e de arquivos e o uso esperado de cada ativo. |
 | Starter e SEO | Ordem efetiva Express, ordem fixa Premium, rodapé no fim, navegação e seções sem bloco utilizável. O Schema rege as direções visuais, a ativação, os campos de cada modo e o destino HTTPS para inscrição oficial aberta e visível. O nível de publicação exige estado oficial `published` ou `archived` e ao menos uma seção efetiva. A indexação vale para `published` e dados estruturados Event exigem localização visível. O Starter encerra inscrições em conteúdo arquivado. |
 | Arquivos | Com `--materials-dir`, arquivos locais são abertos dentro da raiz autorizada, sem atravessar links simbólicos. Valida existência, dimensões e proporção das variantes de imagens raster reconhecidas, com tolerância de um pixel. Registros pendentes, restritos, sem evidência ou expirados geram aviso, impeditivo na publicação para ativos escolhidos ou referenciados em extensão pública. |
 | Privacidade | Campos internos em blocos públicos, reprodução de certos textos internos, sinais de segredos em textos ou chaves e URLs com credenciais ou assinaturas. Usa lista explícita de elegibilidade e remove chaves desconhecidas e valores dos diagnósticos. |
 
+### Compatibilidade técnica e comercial
+
+| Recurso solicitado | Express | Premium |
+| --- | --- | --- |
+| Seções disponíveis do Starter e seus campos editoriais | `NATIVO`, conforme a seleção | `NATIVO`, conforme o conteúdo disponível e a ordem do Starter |
+| Apresentação no modelo contratado | `CONFIGURAVEL`, com ordem, variante do hero e tokens previstos | `CONFIGURAVEL`, com composição do Starter e personalização via Theme |
+| Destino HTTPS de inscrição | `CONFIGURAVEL` | `CONFIGURAVEL` |
+| FAQ, galeria, depoimento, guia de hospedagem, materiais pós-evento, contador e apresentação avançada de parceiros | `EXTENSAO_VISUAL` | `EXTENSAO_VISUAL` |
+| Política, player incorporado e site sem fases de evento | `ADAPTACAO_ESTRUTURAL` | `ADAPTACAO_ESTRUTURAL` |
+| Pagamento integrado, formulário persistente, painel e analytics | `INFRAESTRUTURA_ADICIONAL` | `INFRAESTRUTURA_ADICIONAL` |
+| URL em pagamento, formulário ou transmissão sem requisito interno | `CONFIGURAVEL`, como possibilidade de link | `CONFIGURAVEL`, como possibilidade de link |
+| Recurso `outro` ou ação principal alternativa | `REVISAO_COMERCIAL` | `REVISAO_COMERCIAL` |
+
+Recursos extras também recebem orientação de revisão comercial. Confirme o que foi contratado, os responsáveis, o comportamento esperado, as dependências e os critérios de aceite. Em Express, avalie manter a seleção do template ou aprovar um complemento. Em Premium, confirme se a personalização específica consta no escopo aprovado. Campos de texto registram requisitos para revisão. O validador mantém os valores comerciais informados e indica os pontos a resolver sem calcular orçamento.
+
+Um endereço HTTPS indica referência ou encaminhamento. Quando há um requisito interno em conjunto com a URL, mantenha a avaliação da integração até esclarecer a operação. Um formulário persistente precisa de serviço ou backend e armazenamento. Um painel exige autenticação, autorização e persistência. Um pagamento integrado precisa de provedor, confirmação e registro das transações. O RSVP em casamento também envolve convites, acompanhantes, acesso às respostas e retenção.
+
+A disponibilidade temporária é comparada aos instantes do evento. Quando há apenas data, a comparação considera o dia civil inteiro no fuso informado. Abertura posterior ao início ou fechamento anterior ao término gera aviso no briefing e erro no nível de publicação. Em caso de entrega intencionalmente pós-evento, registre a decisão e valide a adaptação em um fluxo de publicação revisado. Arquivamento pede versão arquivada e fechamento de CTAs. Desativação e redirecionamento exigem execução na hospedagem. Revise o acesso a materiais pós-evento, a manutenção em sites permanentes e o encerramento de inscrições.
+
 ### Operação com materiais
 
-Use a raiz autorizada como referência para `source` local e para `publication.path` e variantes, removendo a barra inicial dos caminhos públicos. Por exemplo, com `--materials-dir /caminho/privado/materiais`, `/media/foto.webp` é conferido em `/caminho/privado/materiais/media/foto.webp`. O modo de publicação pede a pasta quando há ativos públicos selecionados. O verificador registra origens remotas como referências e opera sem requisições de rede. A abertura segura requer suporte do sistema a descritores de diretório e `O_NOFOLLOW`. Para imagens vetoriais, a validação de dimensões exige um fluxo específico.
+Aponte `source` local para o arquivo em `--materials-dir`, com caminho relativo à raiz privada. Por exemplo, `originais/palestrantes/ana.webp` aponta para `materiais/originais/palestrantes/ana.webp`. Use `publication.path` como endereço sob `site/public/`. Nesse exemplo, `/speakers/ana.webp` aponta para `site/public/speakers/ana.webp`, com os mesmos bytes da origem quando ela já é adequada.
+
+Para preservar briefings anteriores, um derivado preparado em `materiais/speakers/ana.webp`, no caminho público sem a barra inicial, tem precedência. Use esse arranjo apenas quando a entrega realmente requer outro arquivo, como um original JPEG e um derivado WebP. Uma origem HTTPS é apenas referência. O fluxo trabalha sem requisições de rede e exige um derivado local para publicar essa origem. As variantes de retrato continuam sendo arquivos preparados e localizados pelo caminho da variante sem a barra inicial, pois o contrato v1 não tem campo de origem por variante. Nenhuma imagem é convertida durante a validação ou a geração.
+
+A publicação exige `--materials-dir` quando há ativos selecionados. O validador acusa destinos duplicados, inclusive diferenças apenas de caixa, e conflitos entre arquivo e diretório. Configuração nativa e extensões usam a mesma conferência de autorização. Links simbólicos e travessia de diretório são rejeitados na resolução local. A operação requer descritores de diretório e `O_NOFOLLOW`. Imagens vetoriais exigem um fluxo de revisão próprio.
 
 Quando houver vencimento conhecido, registre `Validade: AAAA-MM-DD` em `authorizationEvidence`. A data declarada é inclusiva. Use `--as-of AAAA-MM-DD` para reproduzir uma avaliação. O padrão é a data corrente em UTC. Evidência em texto livre serve como registro operacional. A equipe responsável confirma a autorização e o escopo efetivo.
 
 ### Elegibilidade, recursos e aprovação humana
 
-- O briefing JSON permanece no ambiente interno. A [lista explícita de elegibilidade](../scripts/briefing_publication.py) enumera as propriedades para o futuro EventConfig e para extensões aprovadas. Em `private.commercial`, a modalidade é o único campo elegível. Do catálogo de ativos, só atributos públicos selecionados e autorizados entram no futuro EventConfig. Origens, evidências, condições de autorização, contatos administrativos, orçamento, instruções internas e chaves de junção do catálogo ficam no briefing.
+- O briefing JSON permanece no ambiente interno. A [lista explícita de elegibilidade](../scripts/briefing_publication.py) enumera as propriedades para o EventConfig e para extensões aprovadas. Em `private.commercial`, a modalidade é o único campo elegível. Do catálogo de ativos, só atributos públicos selecionados e autorizados entram no futuro EventConfig. Origens, evidências, condições de autorização, contatos administrativos, orçamento, instruções internas e chaves de junção do catálogo ficam no briefing.
 - O relatório classifica seções efetivas como nativas, elementos como FAQ ou galeria como dependentes de adaptação e integrações como RSVP, pagamentos ou analytics como desenvolvimento adicional. Projetos sem data passam no nível de briefing com aviso. Sua publicação pelo Starter depende de adaptação da configuração e da experiência. Confirme o escopo de cada extensão antes de considerá-la disponível.
 - A aprovação humana cobre identidade e alçada dos responsáveis, licença e validade jurídica dos ativos, direitos de imagem, atribuição, consentimento, revisão de dados pessoais, legitimidade e disponibilidade de URLs, conteúdo real e ambiente de publicação. A inspeção de segredos é heurística e admite falsos positivos e negativos.
 - Use a projeção descrita no [guia operacional](client-operations.md). Verifique os tipos e resolvers do Starter, os fluxos e a visibilidade renderizada, contraste, acessibilidade, rastreamento e SEO no projeto consumidor. O relatório avalia os registros do briefing e os materiais fornecidos.
